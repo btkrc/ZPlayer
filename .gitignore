@@ -17,6 +17,8 @@
 !/src/zplayer/*.py
 !/ui/
 !/ui/*.qml
+!/ui/en.ts
+!/ui/en.qm
 !/tests/
 !/tests/test_*.py
 !/tools/

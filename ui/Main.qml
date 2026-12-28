@@ -7,8 +7,11 @@ ApplicationWindow {
     id: win
     visible:true; width:Math.min(1480,Screen.desktopAvailableWidth*.94);height:Math.min(910,Screen.desktopAvailableHeight*.93)
     minimumWidth:1080; minimumHeight:710
-    title:"ZPlayer    风暴英雄录像馆"
+    title:qsTranslate("ZPlayer","ZPlayer    风暴英雄录像馆")
     color:"#070b23"
+    function label(value) {
+        return backend.localized(value || "", backend.language)
+    }
     property var allGames:[]
     property var versions:[]
     property int countGames:allGames.length
@@ -23,7 +26,7 @@ ApplicationWindow {
     property bool busy:false
     property bool desc:true
     property string directory:""
-    property string message:"正在读取本地录像…"
+    property string message:qsTranslate("ZPlayer","正在读取本地录像…")
     property var filtered:[]
     property string op:""
     property string token:""
@@ -33,10 +36,10 @@ ApplicationWindow {
     property var clientJobs:({})
     property var activeJob:Object.values(clientJobs).find(j=>j.running)||null
     function durationLabel(seconds) {
-        return Math.floor(seconds/60)+" 分 "+(seconds%60)+" 秒"
+        return Math.floor(seconds/60)+qsTranslate("ZPlayer"," 分 ")+(seconds%60)+qsTranslate("ZPlayer"," 秒")
     }
     function jobLabel(job) {
-        return job ? job.build+"   "+job.phase+"   "+job.percent+"%   "+durationLabel(job.elapsed) : ""
+        return job ? job.build+"   "+label(job.phase)+"   "+job.percent+"%   "+durationLabel(job.elapsed) : ""
     }
     property bool unionBusy:false
     property string unionStatus:""
@@ -85,9 +88,9 @@ ApplicationWindow {
         if(!g || g.error || playThrottle.running)return
         playThrottle.start()
         if (busy || activeJob) {
-            ask("暂时无法播放",activeJob && activeJob.action==="play"
-                ? "风暴英雄正在启动、切换版本或运行中，请先退出游戏并稍候。"
-                : "请等待当前任务结束后再播放。","","")
+            ask(qsTranslate("ZPlayer","暂时无法播放"),activeJob && activeJob.action==="play"
+                ? qsTranslate("ZPlayer","风暴英雄正在启动、切换版本或运行中，请先退出游戏并稍候。")
+                : qsTranslate("ZPlayer","请等待当前任务结束后再播放。"),"","")
             return
         }
         if(g.canLaunch) {
@@ -96,7 +99,7 @@ ApplicationWindow {
         }
         else showVersion(g.build)
     }
-    function ask(t,s,o,b) {prompt.title=t;body=s;op=o;token=b;prompt.open()}
+    function ask(t,s,o,b) {prompt.title=label(t);body=s;op=o;token=b;prompt.open()}
     Connections {
         target:backend
         function onLoaded(games,vs,folder) {
@@ -110,10 +113,10 @@ ApplicationWindow {
         function onUnionInfo(s,running) {win.unionStatus=s;win.unionBusy=running}
         function onBusy(flag) {win.busy=flag}
         function onStatus(s) {message=s}
-        function onFailure(s) {message=s;ask("操作未完成",s,"","")}
+        function onFailure(s) {message=s;ask(qsTranslate("ZPlayer","操作未完成"),s,"","")}
         function onConfirm(t,s,o,b) {ask(t,s,o,b)}
     }
-    FolderDialog {id:folderChooser;title:"选择录像目录";onAccepted:backend.choose(selectedFolder)}
+    FolderDialog {id:folderChooser;title:qsTranslate("ZPlayer","选择录像目录");onAccepted:backend.choose(selectedFolder)}
     Image {anchors.fill:parent;source:art+"storm_ui_backdrop_galaxy2.png";fillMode:Image.PreserveAspectCrop;opacity:.43}
     Rectangle {anchors.fill:parent;gradient: Gradient {GradientStop{position:0;color:"#42162969"}GradientStop{position:1;color:"#c805081d"}}}
     ColumnLayout {
@@ -126,7 +129,7 @@ ApplicationWindow {
                 Image {source:art+"storm_ui_loading_nexusicon.png";Layout.preferredWidth:45;Layout.preferredHeight:45;fillMode:Image.PreserveAspectFit}
                 Text {text:"ZPLAYER";font.family:"Segoe UI";font.italic:true;font.weight:900;font.pixelSize:26;font.letterSpacing:1.5;color:"#eff7ff";Layout.rightMargin:30}
                 Repeater {
-                    model:["录像大厅","历史版本"]
+                    model:[qsTranslate("ZPlayer","录像大厅"),qsTranslate("ZPlayer","历史版本")]
                     delegate: Item {
                         id:tab
                         required property int index
@@ -141,8 +144,13 @@ ApplicationWindow {
                     }
                 }
                 Item{Layout.fillWidth:true}
-                ActionBox {text:"选择目录";picture:art+"storm_ui_glues_replaypanel_icon_folder.png";onClicked:folderChooser.open()}
-                ActionBox {text:"重新扫描";onClicked:backend.scan(true)}
+                ActionBox {
+                    objectName:"languageToggle"
+                    text:backend.language==="zh" ? "English" : "简体中文"
+                    onClicked:backend.switchLanguage()
+                }
+                ActionBox {text:qsTranslate("ZPlayer","选择目录");picture:art+"storm_ui_glues_replaypanel_icon_folder.png";onClicked:folderChooser.open()}
+                ActionBox {text:qsTranslate("ZPlayer","重新扫描");onClicked:backend.scan(true)}
             }
         }
         RowLayout {
@@ -151,27 +159,36 @@ ApplicationWindow {
             ColumnLayout {
                 Layout.preferredWidth:Math.max(355,Math.min(478,win.width*.345));Layout.maximumWidth:Math.max(355,Math.min(478,win.width*.345));Layout.fillHeight:true;spacing:10
                 RowLayout {
-                    Text {text:"本地录像";color:"white";font.pixelSize:21;font.bold:true}
+                    Text {text:qsTranslate("ZPlayer","本地录像");color:"white";font.pixelSize:21;font.bold:true}
                     Text {text:filtered.length+" / "+countGames;color:"#91b5ed";font.pixelSize:14}
                     Item{Layout.fillWidth:true}
-                    ActionBox{text:"收藏 "+stars;active:favorites;onClicked:{favorites=!favorites;refilter()}}
-                    ActionBox{text:"可播放";active:onlyReady;onClicked:{onlyReady=!onlyReady;refilter()}}
+                    ActionBox{text:qsTranslate("ZPlayer","收藏 ")+stars;active:favorites;onClicked:{favorites=!favorites;refilter()}}
+                    ActionBox{text:qsTranslate("ZPlayer","可播放");active:onlyReady;onClicked:{onlyReady=!onlyReady;refilter()}}
                 }
                 TextField {
                     id: search; Layout.fillWidth:true;Layout.preferredHeight:39;color:"white";leftPadding:14
-                    placeholderText:"搜索地图、英雄、玩家、账号或版本";placeholderTextColor:"#879cc6";selectByMouse:true
+                    placeholderText:qsTranslate("ZPlayer","搜索地图、英雄、玩家、账号或版本");placeholderTextColor:"#879cc6";selectByMouse:true
                     background: Rectangle {color:"#a2030b24";border.color:search.activeFocus?"#69dfff":"#4c5d96";radius:3}
                     onTextEdited:win.refilter()
                 }
                 RowLayout {
                     Layout.fillWidth:true
-                    Text {text:"排序方式";color:"#9aadd4";font.pixelSize:13}
+                    Text {text:qsTranslate("ZPlayer","排序方式");color:"#9aadd4";font.pixelSize:13}
                     ComboBox {
-                        id:sort;model:["对战日期","对战时长","游戏版本"];Layout.fillWidth:true;implicitHeight:31
+                        id:sort;objectName:"replaySort";model:["对战日期","对战时长","游戏版本"]
+                        displayText:win.label(currentText)
+                        delegate:ItemDelegate {
+                            required property string modelData
+                            required property int index
+                            width:sort.width
+                            text:win.label(modelData)
+                            highlighted:sort.highlightedIndex===index
+                        }
+                        Layout.fillWidth:true;implicitHeight:31
                         palette.buttonText:"#dfedff";palette.button:"#1a2652";palette.text:"#e7efff";palette.base:"#121c3c";palette.window:"#121c3c";palette.windowText:"white";palette.highlight:"#344995"
                         onActivated:win.refilter()
                     }
-                    ActionBox {text:desc?"降序":"升序";implicitHeight:31;onClicked:{desc=!desc;refilter()}}
+                    ActionBox {text:desc?qsTranslate("ZPlayer","降序"):qsTranslate("ZPlayer","升序");implicitHeight:31;onClicked:{desc=!desc;refilter()}}
                 }
                 ListView {
                     id:list;objectName:"replayList";Layout.fillWidth:true;Layout.fillHeight:true;Layout.minimumHeight:100;clip:true
@@ -194,13 +211,13 @@ ApplicationWindow {
                             ColumnLayout {
                                 Layout.fillWidth:true;spacing:5
                                 RowLayout {
-                                    Text {text:row.modelData.title||"无法解析";Layout.fillWidth:true;elide:Text.ElideRight;color:"white";font.bold:true;font.pixelSize:16}
+                                    Text {text:row.modelData.title||qsTranslate("ZPlayer","无法解析");Layout.fillWidth:true;elide:Text.ElideRight;color:"white";font.bold:true;font.pixelSize:16}
                                     Text {text:row.modelData.time;color:"#d7e7ff";font.family:"Consolas";font.pixelSize:14}
                                 }
-                                Text {text:(row.modelData.date||"未知")+"   "+(row.modelData.mode||"");color:"#b7c9ed";font.pixelSize:12}
+                                Text {text:(row.modelData.date||qsTranslate("ZPlayer","未知"))+"   "+(win.label(row.modelData.mode));color:"#b7c9ed";font.pixelSize:12}
                                 RowLayout {
-                                    Text {text:row.modelData.version||"未知";color:"#8ca9db";font.pixelSize:12}
-                                    Text {text:row.modelData.error?"读取失败":row.modelData.state||"待校验";color:row.modelData.ready?"#67e2cb":"#c8b0ea";font.pixelSize:12}
+                                    Text {text:row.modelData.version||qsTranslate("ZPlayer","未知");color:"#8ca9db";font.pixelSize:12}
+                                    Text {text:row.modelData.error?qsTranslate("ZPlayer","读取失败"):win.label(row.modelData.state)||qsTranslate("ZPlayer","待校验");color:row.modelData.ready?"#67e2cb":"#c8b0ea";font.pixelSize:12}
                                 }
                             }
                             Item {Layout.preferredWidth:24}
@@ -208,7 +225,7 @@ ApplicationWindow {
                         MouseArea {id:hit;anchors.fill:parent;hoverEnabled:true;onClicked:{list.currentIndex=row.index;list.forceActiveFocus()}}
                         Star {anchors.right:parent.right;anchors.verticalCenter:parent.verticalCenter;on:row.modelData.star;onToggle:win.favorite(row.modelData)}
                     }
-                    Text {anchors.centerIn:parent;visible:!list.count;text:"没有匹配的录像";color:"#c0caee"}
+                    Text {anchors.centerIn:parent;visible:!list.count;text:qsTranslate("ZPlayer","没有匹配的录像");color:"#c0caee"}
                 }
             }
             ColumnLayout {
@@ -222,12 +239,12 @@ ApplicationWindow {
                     Rectangle {anchors.fill:parent;color:"transparent";border.color:"#7181cd"}
                     Column {
                         anchors.left:parent.left;anchors.leftMargin:26;anchors.verticalCenter:parent.verticalCenter;spacing:8
-                        Text {text:(win.current.region||"")+"    "+(win.current.mode||"");font.pixelSize:15;color:"#88e0ff";font.bold:true}
+                        Text {text:(win.label(win.current.region))+"    "+(win.label(win.current.mode));font.pixelSize:15;color:"#88e0ff";font.bold:true}
                         Text {text:win.current.title||"";font.pixelSize:34;font.bold:true;color:"white"}
                         Text {text:(win.current.date||"")+"     "+(win.current.time||"")+"     "+(win.current.version||"");color:"#d7e6ff";font.pixelSize:14}
                     }
                     ActionBox {anchors.right:parent.right;anchors.bottom:parent.bottom;anchors.margins:18;accent:true;implicitHeight:45;implicitWidth:146
-                        objectName:"playReplayButton";text:"播放录像";picture:art+"storm_ui_ingame_replaypanel_icon_play.png"
+                        objectName:"playReplayButton";text:qsTranslate("ZPlayer","播放录像");picture:art+"storm_ui_ingame_replaypanel_icon_play.png"
                         onClicked:win.play(win.current)}
                 }
                 RowLayout {
@@ -237,26 +254,26 @@ ApplicationWindow {
                 }
                 RowLayout {
                     Text {text:win.current.file||"";textFormat:Text.PlainText;Layout.fillWidth:true;elide:Text.ElideMiddle;color:"#b4c8ed";font.pixelSize:13}
-                    ActionBox {text:"详细信息";onClicked:info.open()}
-                    ActionBox {text:"所在目录";picture:art+"storm_ui_glues_replaypanel_icon_showinfolder.png";onClicked:backend.locate(win.current.path)}
+                    ActionBox {text:qsTranslate("ZPlayer","详细信息");onClicked:info.open()}
+                    ActionBox {text:qsTranslate("ZPlayer","所在目录");picture:art+"storm_ui_glues_replaypanel_icon_showinfolder.png";onClicked:backend.locate(win.current.path)}
                 }
                 RowLayout {
-                    TextField {id:note;Layout.fillWidth:true;implicitHeight:36;placeholderText:"添加个人备注";placeholderTextColor:"#8b9ec5";leftPadding:12;color:"white";selectByMouse:true
+                    TextField {id:note;Layout.fillWidth:true;implicitHeight:36;placeholderText:qsTranslate("ZPlayer","添加个人备注");placeholderTextColor:"#8b9ec5";leftPadding:12;color:"white";selectByMouse:true
                         background:Rectangle {color:"#aa090e28";border.color:note.activeFocus?"#6cceff":"#364770";radius:2}
                         onAccepted:saveNote.clicked()}
-                    ActionBox {id:saveNote;text:"保存备注";enabled:!!win.current.path&&note.text!==win.current.note
-                        onClicked:{backend.save(win.current.path,"note",note.text);win.current.note=note.text;win.current=Object.assign({},win.current);win.message="已提交备注"}}
+                    ActionBox {id:saveNote;text:qsTranslate("ZPlayer","保存备注");enabled:!!win.current.path&&note.text!==win.current.note
+                        onClicked:{backend.save(win.current.path,"note",note.text);win.current.note=note.text;win.current=Object.assign({},win.current);win.message=qsTranslate("ZPlayer","已提交备注")}}
                 }
             }
-            Text {visible:!win.current.path||!!win.current.error;Layout.fillWidth:true;Layout.maximumWidth:win.width*.58;horizontalAlignment:Text.AlignHCenter;color:"#b6c6eb";textFormat:Text.PlainText;wrapMode:Text.Wrap;text:win.current.error?win.current.file+"\n"+win.current.error:"选择左侧录像查看对战详情"}
+            Text {visible:!win.current.path||!!win.current.error;Layout.fillWidth:true;Layout.maximumWidth:win.width*.58;horizontalAlignment:Text.AlignHCenter;color:"#b6c6eb";textFormat:Text.PlainText;wrapMode:Text.Wrap;text:win.current.error?win.current.file+"\n"+win.label(win.current.error):qsTranslate("ZPlayer","选择左侧录像查看对战详情")}
         }
         Versions { Layout.preferredWidth:1000;Layout.preferredHeight:600;Layout.fillWidth:true;Layout.fillHeight:true;Layout.margins:24;visible:versionPage;host:win }
         Rectangle {
             Layout.fillWidth:true;Layout.preferredHeight:34;color:"#c908102d"
             RowLayout {anchors.fill:parent;anchors.leftMargin:22;anchors.rightMargin:22;spacing:18
                 Text {text:win.directory;Layout.fillWidth:true;elide:Text.ElideMiddle;color:"#94a7cf";font.pixelSize:12}
-                Text {text:win.activeJob?win.jobLabel(win.activeJob):win.message;Layout.maximumWidth:win.width*.63;elide:Text.ElideRight;color:"#a5caff";font.pixelSize:12}
-                Text {text:win.countVersions+" 个版本";color:"#849fdd";font.pixelSize:12}
+                Text {text:win.activeJob?win.jobLabel(win.activeJob):win.label(win.message);Layout.maximumWidth:win.width*.63;elide:Text.ElideRight;color:"#a5caff";font.pixelSize:12}
+                Text {text:win.countVersions+qsTranslate("ZPlayer"," 个版本");color:"#849fdd";font.pixelSize:12}
             }
         }
     }
@@ -273,13 +290,13 @@ ApplicationWindow {
             Text {text:popup.title;textFormat:Text.PlainText;font.pixelSize:22;font.bold:true;color:"white"}
             TextEdit {text:popup.details;readOnly:true;selectByMouse:true;textFormat:TextEdit.PlainText;Layout.fillWidth:true;wrapMode:TextEdit.Wrap;color:"#c0d8ff";font.pixelSize:15}
             RowLayout {Item{Layout.fillWidth:true}
-                ActionBox {text:popup.accept?"取消":"关闭";onClicked:popup.close()}
+                ActionBox {text:popup.accept?qsTranslate("ZPlayer","取消"):qsTranslate("ZPlayer","关闭");onClicked:popup.close()}
                 ActionBox {objectName:popup.accept?'confirmOperation':'';visible:!!popup.accept;text:popup.accept;accent:true;onClicked:{popup.close();popup.agreed()}}}
         }
     }
     Panel {id:stats;title:(win.player.hero||"")+"    "+(win.player.name||"")
-        details:"BattleTag    "+(win.player.tag||"无法确认")+"\n账号标识    "+(win.player.account||"未知")+"\n\n天赋选择（无法匹配中文时显示原始标识）\n"+((win.player.skills||[]).join("\n")||"未记录")}
-    Panel {id:info;title:"录像信息";details:[current.path,"","游戏版本    "+current.version,"基础版本    "+current.base+"    数据版本    "+current.data,"Root    "+current.root,"地图依赖    "+(current.handles||[]).length+" 项",(current.warnings||[]).join("\n")].join("\n")}
-    Panel {id:prompt;details:win.body;accept:win.op?"确认继续":"";onAgreed:backend.restore(win.token,win.op)}
+        details:"BattleTag    "+(win.player.tag||qsTranslate("ZPlayer","无法确认"))+qsTranslate("ZPlayer","\n账号标识    ")+(win.player.account||qsTranslate("ZPlayer","未知"))+qsTranslate("ZPlayer","\n\n天赋选择（无法匹配中文时显示原始标识）\n")+((win.player.skills||[]).join("\n")||qsTranslate("ZPlayer","未记录"))}
+    Panel {id:info;title:qsTranslate("ZPlayer","录像信息");details:[current.path,"",qsTranslate("ZPlayer","游戏版本    ")+current.version,qsTranslate("ZPlayer","基础版本    ")+current.base+qsTranslate("ZPlayer","    数据版本    ")+current.data,"Root    "+current.root,qsTranslate("ZPlayer","地图依赖    ")+(current.handles||[]).length,(current.warnings||[]).map(w=>win.label(w)).join("\n")].join("\n")}
+    Panel {id:prompt;details:win.label(win.body);accept:win.op?qsTranslate("ZPlayer","确认继续"):"";onAgreed:backend.restore(win.token,win.op)}
 }
 

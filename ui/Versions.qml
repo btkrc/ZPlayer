@@ -8,17 +8,17 @@ RowLayout {
     property var job: host.clientJobs[ver.build]||null
     property var maps: host.mapArchive
     property var archive: (maps.versions||{})[ver.build]||{}
-    function ratio(row) {return row && row.total ? row.verified+" / "+row.total : "待核对"}
+    function ratio(row) {return row && row.total ? row.verified+" / "+row.total : qsTranslate("ZPlayer","待核对")}
     spacing:24
     ColumnLayout {
         Layout.fillWidth:true;Layout.fillHeight:true;spacing:10
-        Text {text:"历史版本    "+host.countVersions;color:"white";font.bold:true;font.pixelSize:24}
+        Text {text:qsTranslate("ZPlayer","历史版本    ")+host.countVersions;color:"white";font.bold:true;font.pixelSize:24}
         component Cells: RowLayout {
             property var v:({})
             property bool header:false
             anchors.fill:parent;anchors.leftMargin:16;anchors.rightMargin:14
             Repeater {
-                model: header?["游戏版本","录像","客户端","资源覆盖","地图","共享归档"]:[v.version,v.count,(page.host.clientJobs[v.build]||{}).running?"处理中 "+page.host.clientJobs[v.build].percent+"%":v.state,v.shared,page.ratio((page.maps.versions||{})[v.build]),v.disk]
+                model: header?[qsTranslate("ZPlayer","游戏版本"),qsTranslate("ZPlayer","录像"),qsTranslate("ZPlayer","客户端"),qsTranslate("ZPlayer","资源覆盖"),qsTranslate("ZPlayer","地图"),qsTranslate("ZPlayer","共享归档")]:[v.version,v.count,(page.host.clientJobs[v.build]||{}).running?qsTranslate("ZPlayer","处理中 ")+page.host.clientJobs[v.build].percent+"%":page.host.label(v.state),page.host.label(v.shared),page.ratio((page.maps.versions||{})[v.build]),v.disk]
                 delegate:Text {
                     required property var modelData
                     required property int index
@@ -49,17 +49,17 @@ RowLayout {
         Layout.preferredWidth:400;Layout.maximumWidth:400;Layout.fillHeight:true;color:"#dd0a1331";border.color:"#475e9d"
         ColumnLayout {
             anchors.fill:parent;anchors.margins:18;spacing:8
-            Text {text:ver.version||"未选择版本";font.pixelSize:26;font.bold:true;color:"white"}
-            Text {text:(ver.state||"")+"    "+(ver.engine||"");color:"#85dfff";font.pixelSize:15}
+            Text {text:ver.version||qsTranslate("ZPlayer","未选择版本");font.pixelSize:26;font.bold:true;color:"white"}
+            Text {text:(page.host.label(ver.state)||"")+"    "+(page.host.label(ver.engine)||"");color:"#85dfff";font.pixelSize:15}
             Repeater {
-                model:[["关联录像",(ver.count||0)+" 份"],[ver.native?"运行环境检查":"有效校验记录",ver.integrity],["中文资源",ver.locale],["本版地图原件",page.ratio(page.archive)],["地图齐全的录像",page.archive.count?page.archive.ready+" / "+page.archive.count:"待核对"],["客户端资源覆盖率",ver.shared],["共享归档总量",ver.disk]]
+                model:[[qsTranslate("ZPlayer","关联录像"),(ver.count||0)],[ver.native?qsTranslate("ZPlayer","运行环境检查"):qsTranslate("ZPlayer","有效校验记录"),page.host.label(ver.integrity)],[qsTranslate("ZPlayer","中文资源"),page.host.label(ver.locale)],[qsTranslate("ZPlayer","本版地图原件"),page.ratio(page.archive)],[qsTranslate("ZPlayer","地图齐全的录像"),page.archive.count?page.archive.ready+" / "+page.archive.count:qsTranslate("ZPlayer","待核对")],[qsTranslate("ZPlayer","客户端资源覆盖率"),page.host.label(ver.shared)],[qsTranslate("ZPlayer","共享归档总量"),page.host.label(ver.disk)]]
                 delegate:RowLayout {required property var modelData;Layout.fillWidth:true
                     Text {text:modelData[0];color:"#98add7";font.pixelSize:14;Layout.fillWidth:true}
-                    Text {text:modelData[1]||"未知";color:"white";font.pixelSize:14}
+                    Text {text:modelData[1]||qsTranslate("ZPlayer","未知");color:"white";font.pixelSize:14}
                 }
             }
             Rectangle {Layout.fillWidth:true;height:1;color:"#384976"}
-            Text {text:"地图归档    "+(page.maps.phase||"未开始")+"    "+page.ratio(page.maps)+"    失败 "+(page.maps.failed||0);color:"#8edfdc";font.pixelSize:14}
+            Text {text:qsTranslate("ZPlayer","地图归档    ")+(page.host.label(page.maps.phase)||qsTranslate("ZPlayer","未开始"))+"    "+page.ratio(page.maps)+qsTranslate("ZPlayer","    失败 ")+(page.maps.failed||0);color:"#8edfdc";font.pixelSize:14}
             Rectangle {
                 Layout.fillWidth:true;height:6;radius:3;color:"#263d69"
                 Rectangle {height:parent.height;radius:3;color:"#55c9f6";width:parent.width*(page.maps.total?page.maps.verified/page.maps.total:0)}
@@ -69,16 +69,16 @@ RowLayout {
                 visible:!!page.job;Layout.fillWidth:true;height:6;radius:3;color:"#263d69"
                 Rectangle {height:parent.height;radius:3;color:"#65e1bd";width:parent.width*(page.job?page.job.percent/100:0)}
             }
-            Text {visible:!!text;text:page.job?page.job.error:"";Layout.fillWidth:true;wrapMode:Text.WrapAnywhere;maximumLineCount:2;elide:Text.ElideRight;color:"#ff929e";font.pixelSize:13
-                MouseArea {anchors.fill:parent;onClicked:page.host.ask("失败原因",page.job.error,"","")}
+            Text {visible:!!text;text:page.job?page.host.label(page.job.error):"";Layout.fillWidth:true;wrapMode:Text.WrapAnywhere;maximumLineCount:2;elide:Text.ElideRight;color:"#ff929e";font.pixelSize:13
+                MouseArea {anchors.fill:parent;onClicked:page.host.ask(qsTranslate("ZPlayer","失败原因"),page.host.label(page.job.error),"","")}
             }
-            Text {visible:!page.job;text:host.unionStatus;Layout.fillWidth:true;wrapMode:Text.Wrap;font.pixelSize:13;color:"#8edfdc"}
-            Text {visible:!page.job;text:ver.native?"使用已组装客户端和本地地图播放。":"首次播放将自动组装并从本地地图库部署依赖。";Layout.fillWidth:true;wrapMode:Text.Wrap;color:"#a0b3d8";font.pixelSize:13}
+            Text {visible:!page.job;text:page.host.label(host.unionStatus);Layout.fillWidth:true;wrapMode:Text.Wrap;font.pixelSize:13;color:"#8edfdc"}
+            Text {visible:!page.job;text:ver.native?qsTranslate("ZPlayer","使用已组装客户端和本地地图播放。"):qsTranslate("ZPlayer","首次播放将自动组装并从本地地图库部署依赖。");Layout.fillWidth:true;wrapMode:Text.Wrap;color:"#a0b3d8";font.pixelSize:13}
             Item {Layout.fillHeight:true}
             RowLayout {
                 Layout.fillWidth:true
-                ActionBox {text:"查看关联录像";Layout.fillWidth:true;enabled:!!ver.build;onClicked:host.filterVersion(ver.build)}
-                ActionBox {text:"核算增量并复核";visible:!ver.native;Layout.fillWidth:true;enabled:!!ver.build&&!host.busy&&!host.unionBusy&&!host.activeJob
+                ActionBox {text:qsTranslate("ZPlayer","查看关联录像");Layout.fillWidth:true;enabled:!!ver.build;onClicked:host.filterVersion(ver.build)}
+                ActionBox {text:qsTranslate("ZPlayer","核算增量并复核");visible:!ver.native;Layout.fillWidth:true;enabled:!!ver.build&&!host.busy&&!host.unionBusy&&!host.activeJob
                     onClicked:backend.restore(ver.build,"check")}
             }
             RowLayout {
@@ -87,19 +87,19 @@ RowLayout {
                 ActionBox {
                     objectName:"verifyClientButton"
                     visible:!!ver.installed
-                    text:ver.ready?"取消验证标记":"标记为已验证"
+                    text:ver.ready?qsTranslate("ZPlayer","取消验证标记"):qsTranslate("ZPlayer","标记为已验证")
                     enabled:!!ver.installed&&!host.busy&&!host.activeJob
                     accent:true;Layout.fillWidth:true
                     ToolTip.visible:hovered
-                    ToolTip.text:"仅确认当前版本客户端能播放，不代表已观看该版本的每份录像。重新组装后需重新确认。"
+                    ToolTip.text:qsTranslate("ZPlayer","仅确认当前版本客户端能播放，不代表已观看该版本的每份录像。重新组装后需重新确认。")
                     onClicked:backend.verifyClient(ver.build,ver.instance,!ver.ready)
                 }
                 ActionBox {
                     objectName:"assembleClientButton"
                     visible:ver.state==="待组装"
-                    text:"增量组装"
+                    text:qsTranslate("ZPlayer","增量组装")
                     accent:true;Layout.fillWidth:true;enabled:visible&&!host.busy&&!host.unionBusy&&!host.activeJob
-                    onClicked:host.ask("增量组装","将从本机资源库补入 "+ver.version+" 缺少的对象，并更新共享索引。已有分卷保持不变。","assemble",ver.build)
+                    onClicked:host.ask(qsTranslate("ZPlayer","增量组装"),qsTranslate("ZPlayer","将从本机资源库补入 ")+ver.version+qsTranslate("ZPlayer"," 缺少的对象，并更新共享索引。已有分卷保持不变。"),"assemble",ver.build)
                 }
             }
         }

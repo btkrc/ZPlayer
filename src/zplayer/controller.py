@@ -2,10 +2,30 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from pathlib import Path
 import json,subprocess,sys
-from PySide6.QtCore import QObject,Signal,Slot,QTimer,QUrl
+from PySide6.QtCore import QObject,Signal,Slot,QTimer,QUrl,Property
 from . import database as db,assets,casc,recovery,playback,client_job
 
+from .i18n import localized
+
+
 class Manager(QObject):
+    languageChanged=Signal()
+    translations=None
+
+    @Property(str,notify=languageChanged)
+    def language(self):
+        return self.translations.code if self.translations else 'zh'
+
+    @Slot()
+    def switchLanguage(self):
+        if self.translations:
+            self.translations.toggle()
+            self.languageChanged.emit()
+
+    @Slot(str,str,result=str)
+    def localized(self,text,language):
+        return localized(text,language)
+
     unionInfo=Signal(str,bool)
     clientInfo=Signal('QVariantMap')
     mapInfo=Signal('QVariantMap')

@@ -14,10 +14,10 @@ ColumnLayout {
         Rectangle { width:3;height:parent.height;color:team.tint }
         RowLayout {
             anchors.fill: parent; anchors.leftMargin:13;anchors.rightMargin:10
-            Text {text:team.red?"红方":"蓝方";font.bold:true;color:team.tint;font.pixelSize:16 }
-            Text {text:team.players.some(p=>p.won)?"获胜":"";color:"#ffe196";font.pixelSize:14;font.bold:true}
+            Text {text:team.red?qsTranslate("ZPlayer","红方"):qsTranslate("ZPlayer","蓝方");font.bold:true;color:team.tint;font.pixelSize:16 }
+            Text {text:team.players.some(p=>p.won)?qsTranslate("ZPlayer","获胜"):"";color:"#ffe196";font.pixelSize:14;font.bold:true}
             Item {Layout.fillWidth:true}
-            Text {text:"击杀  /  阵亡  /  助攻";color:"#cad6f5";font.pixelSize:12 }
+            Text {text:qsTranslate("ZPlayer","击杀  /  阵亡  /  助攻");color:"#cad6f5";font.pixelSize:12 }
         }
     }
     Repeater {
@@ -39,7 +39,7 @@ ColumnLayout {
                 ColumnLayout {
                     Layout.fillWidth:true;spacing:1
                     Text {Layout.fillWidth:true;elide:Text.ElideRight;textFormat:Text.PlainText;text:entry.modelData.name;color:"white";font.pixelSize:15;font.bold:true}
-                    Text {Layout.fillWidth:true;elide:Text.ElideRight;text:entry.modelData.hero || "未知英雄";color:team.tint;font.pixelSize:13 }
+                    Text {Layout.fillWidth:true;elide:Text.ElideRight;text:entry.modelData.hero || qsTranslate("ZPlayer","未知英雄");color:team.tint;font.pixelSize:13 }
                 }
                 Row {
                     Repeater {
@@ -54,7 +54,7 @@ ColumnLayout {
             MouseArea {id:area;anchors.fill:parent;hoverEnabled:true;cursorShape:Qt.PointingHandCursor;onClicked:team.inspect(entry.modelData)}
             ToolTip.visible:area.containsMouse
             ToolTip.delay:500
-            ToolTip.text:"查看账号与天赋"
+            ToolTip.text:qsTranslate("ZPlayer","查看账号与天赋")
         }
     }
 }

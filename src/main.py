@@ -6,6 +6,7 @@ from PySide6.QtGui import QGuiApplication,QIcon,QFont
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuickControls2 import QQuickStyle
 from zplayer.controller import Manager
+from zplayer.i18n import Language
 from zplayer.assets import ART
 from zplayer.replays import ROOT
 
@@ -17,6 +18,7 @@ def main():
     app.setWindowIcon(QIcon(str(ART/'storm_ui_loading_nexusicon.png')))
     manager=Manager()
     engine=QQmlApplicationEngine()
+    manager.translations=Language(engine)
     engine.rootContext().setContextProperty('backend',manager)
     engine.rootContext().setContextProperty('art',ART.as_uri()+'/')
     from PySide6.QtCore import qInstallMessageHandler
