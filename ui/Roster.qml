@@ -1,0 +1,60 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+ColumnLayout {
+    id: team
+    required property var players
+    required property bool red
+    signal inspect(var player)
+    property color tint: red?"#ff859b":"#6bd8ff"
+    spacing:3
+    Rectangle {
+        Layout.fillWidth:true;Layout.preferredHeight:37
+        color:team.red?"#54213f":"#152f67"
+        Rectangle { width:3;height:parent.height;color:team.tint }
+        RowLayout {
+            anchors.fill: parent; anchors.leftMargin:13;anchors.rightMargin:10
+            Text {text:team.red?"红方":"蓝方";font.bold:true;color:team.tint;font.pixelSize:16 }
+            Text {text:team.players.some(p=>p.won)?"获胜":"";color:"#ffe196";font.pixelSize:14;font.bold:true}
+            Item {Layout.fillWidth:true}
+            Text {text:"击杀  /  阵亡  /  助攻";color:"#cad6f5";font.pixelSize:12 }
+        }
+    }
+    Repeater {
+        model:team.players
+        delegate:Rectangle {
+            id:entry
+            required property var modelData
+            Layout.fillWidth:true;Layout.fillHeight:true;Layout.minimumHeight:43
+            color:area.containsMouse?(team.red?"#54203f":"#183e75"):(team.red?"#d22d1736":"#d20c2041")
+            border.width:1;border.color:area.containsMouse?team.tint:team.red?"#513052":"#203661"
+            RowLayout {
+                anchors.fill:parent;anchors.leftMargin:5;anchors.rightMargin:10;spacing:9
+                Rectangle {
+                    Layout.preferredHeight:Math.min(62,entry.height-6);Layout.preferredWidth:height
+                    color:team.red?"#60243d":"#1d447c";clip:true
+                    Image {anchors.fill:parent;source:entry.modelData.portrait;fillMode: Image.PreserveAspectCrop; asynchronous:true;mipmap:true}
+                    Rectangle {anchors.fill:parent;color:"transparent";border.color:team.tint}
+                }
+                ColumnLayout {
+                    Layout.fillWidth:true;spacing:1
+                    Text {Layout.fillWidth:true;elide:Text.ElideRight;textFormat:Text.PlainText;text:entry.modelData.name;color:"white";font.pixelSize:15;font.bold:true}
+                    Text {Layout.fillWidth:true;elide:Text.ElideRight;text:entry.modelData.hero || "未知英雄";color:team.tint;font.pixelSize:13 }
+                }
+                Row {
+                    Repeater {
+                        model:[entry.modelData.k,entry.modelData.d,entry.modelData.a]
+                        delegate: Text {
+                            required property var modelData
+                            text:modelData===null?"—":modelData;width:34;horizontalAlignment:Text.AlignHCenter;color:"#e4edff";font.pixelSize:15;font.family:"Consolas"
+                        }
+                    }
+                }
+            }
+            MouseArea {id:area;anchors.fill:parent;hoverEnabled:true;cursorShape:Qt.PointingHandCursor;onClicked:team.inspect(entry.modelData)}
+            ToolTip.visible:area.containsMouse
+            ToolTip.delay:500
+            ToolTip.text:"查看账号与天赋"
+        }
+    }
+}

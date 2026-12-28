@@ -1,0 +1,5 @@
+PySide6-Essentials==6.12.1
+Pillow==13.0.0
+six==1.17.0
+heroprotocol==2.55.4.91756
+mpyq==0.2.5

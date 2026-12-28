@@ -1,0 +1,56 @@
+"""共享库校验证据。界面只读包元数据，不在刷新时解码对象。"""
+from contextlib import closing
+from pathlib import Path
+import json,sqlite3
+
+ROOT=Path(__file__).resolve().parents[2]
+
+def signature(path):
+    try:
+        s=path.stat()
+    except FileNotFoundError:
+        return None
+    return f'{s.st_dev}:{s.st_ino}:{s.st_ctime_ns}:{s.st_mtime_ns}:{s.st_size}'
+
+def status(home=ROOT):
+    path=home/'library/objects.sqlite'
+    if not path.exists():return {},{}
+    try:
+        with closing(sqlite3.connect(path.as_uri()+'?mode=ro',uri=True,timeout=2)) as db:
+            db.execute('begin')
+            meta=db.execute('select summary from verification_meta where id=1').fetchone()
+            if not meta:return {},{}
+            reports=json.loads(meta[0])
+            changes={}
+            for name,stamp,mask in db.execute('select pack,stamp,mask from verification_packages'):
+                try:now=signature(home/name)
+                except OSError:now='无法访问'
+                if now!=stamp:changes[name]=now
+            dirty={b:set() for b in reports}
+            def mark(mask,key,reason):
+                for b,r in reports.items():
+                    if mask&r['bit']:
+                        dirty[b].add(reason)
+                        if key==r['engine']:dirty[b].add('engine')
+            for key,mask in db.execute('select ckey,mask from verification_dirty'):
+                found=db.execute('select 1 from objects where ckey=?',(key,)).fetchone()
+                mark(mask,key.hex(),'pending' if found else 'missing')
+            if changes:
+                for name,mask in db.execute('select pack,mask from verification_packages'):
+                    if name in changes:
+                        mark(mask,'','missing' if changes[name] is None else 'pending')
+                for b,r in reports.items():
+                    if r.get('enginePack') in changes:dirty[b].add('engine')
+            return reports,{b:sorted(v) for b,v in dirty.items() if v}
+    except (sqlite3.Error,ValueError,OSError):
+        return {},{}
+
+def stage(record,flags,root,engine):
+    if not record or record.get('root')!=root or record.get('engine')!=engine:return '待校验'
+    if 'missing' in flags:return '缺少资源'
+    if flags:return '待校验'
+    if record.get('corrupt'):return '异常'
+    if record.get('missing'):return '缺少资源'
+    if record.get('complete') and record.get('planned') and record['planned']==record.get('verified'):
+        return '待组装'
+    return '待校验'

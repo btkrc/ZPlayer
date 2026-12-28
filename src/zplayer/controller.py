@@ -1,0 +1,233 @@
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
+from pathlib import Path
+import json,subprocess,sys
+from PySide6.QtCore import QObject,Signal,Slot,QTimer,QUrl
+from . import database as db,assets,casc,recovery,playback,client_job
+
+class Manager(QObject):
+    unionInfo=Signal(str,bool)
+    clientInfo=Signal('QVariantMap')
+    mapInfo=Signal('QVariantMap')
+    loaded=Signal('QVariantList','QVariantList',str)
+    status=Signal(str)
+    failure=Signal(str)
+    busy=Signal(bool)
+    result=Signal(object)
+    confirm=Signal(str,str,str,str)
+    def __init__(self):
+        super().__init__()
+        self.pool=ThreadPoolExecutor(max_workers=1)
+        self.jobs=ThreadPoolExecutor(max_workers=1)
+        self.folder=str(db.ROOT/'replay')
+        self.running=self.scanning=False
+        self.games={}
+        self.result.connect(self.publish)
+        self.timer=QTimer(self,interval=30000)
+        self.timer.timeout.connect(lambda:self.scan(False))
+        self.timer.start()
+        self.watch=QTimer(self,interval=3500)
+        self.watch.timeout.connect(lambda:self.pool.submit(self.progress))
+        self.watch.start()
+        self.pending={}
+        self.previousJobs={}
+        self.workers={}
+        self.reportStamp=None
+
+    def progress(self):
+        import msvcrt
+        if casc.assembled_only(casc.native_state()):
+            self.unionInfo.emit('使用本地原生 CASC 运行环境',False)
+            self.mapInfo.emit(casc.load(db.DATA/'maps/integrity.json'))
+            self.client_progress()
+            return
+        log=db.DATA/'union-download.log'
+        report=casc.load(db.ROOT/'library/union-integrity.json')
+        running=False
+        if log.exists():
+            try:
+                with (db.ROOT/'library/task.lock').open('r+b') as f:
+                    msvcrt.locking(f.fileno(),msvcrt.LK_NBLCK,1)
+            except OSError:running=True
+        if report.get('complete'):
+            text='共享库增量已复核  '+str(report['verified'])+' 个对象'
+        elif running and log.exists():
+            with log.open('rb') as f:
+                f.seek(max(log.stat().st_size-1024,0))
+                lines=f.read().decode('utf8','ignore').strip().splitlines()
+                text='合并下载  '+(lines[-1].strip() if lines and '%' in lines[-1] else '准备并校验本地对象…')
+        elif report:text='增量缺失 '+str(report['missing'])+' 项，可续传'
+        else:text='本地共享库'
+        self.unionInfo.emit(text,running)
+        folder=db.ROOT/'library/maps'
+        info=casc.load(folder/'progress.json')
+        if info.get('phase') in ('下载中','核对本地','最终复核'):
+            try:
+                with (folder/'task.lock').open('r+b') as f:
+                    msvcrt.locking(f.fileno(),msvcrt.LK_NBLCK,1)
+                info['phase']='已暂停'
+            except OSError:pass
+        self.mapInfo.emit(info)
+        self.client_progress()
+
+    def client_progress(self):
+        jobs=client_job.snapshots()
+        if jobs!=self.previousJobs:
+            previous=self.previousJobs
+            self.previousJobs=jobs
+            self.clientInfo.emit(jobs)
+            if any(not j['running'] and previous.get(b,{}).get('running') for b,j in jobs.items()):
+                self.scan(True)
+        for b,proc in list(self.workers.items()):
+            if proc.poll() is not None:
+                self.workers.pop(b,None)
+                info=jobs.get(b,{})
+                if proc.returncode:self.failure.emit(info.get('error') or '后台任务失败，请查看 runtime/jobs/'+b+'.log')
+                else:self.status.emit(info.get('phase','后台任务结束'))
+                self.scan(True)
+
+    def start_client(self,b,op,path=None):
+        b=client_job.validate(b)
+        if op=='play':playback.ensure_idle()
+        if self.workers or any(r['running'] for r in client_job.snapshots().values()):
+            raise ValueError(playback.BUSY if op=='play' else '请等待当前客户端任务结束')
+        client_job.JOBS.mkdir(exist_ok=True,parents=True)
+        args=[sys.executable,'-B','-X','utf8','-u',str(playback.TOOLS/'client.py'),op,b]
+        if path:args+=['--replay',path]
+        with (client_job.JOBS/(b+'.log')).open('ab') as log:
+            self.workers[b]=subprocess.Popen(args,cwd=db.ROOT,stdin=subprocess.DEVNULL,
+                stdout=log,stderr=subprocess.STDOUT,creationflags=subprocess.CREATE_NO_WINDOW|subprocess.CREATE_NEW_PROCESS_GROUP)
+        self.status.emit('已提交共享客户端任务 '+b)
+
+
+    @Slot()
+    def start(self):
+        def init():
+            with closing(db.connect()) as con:
+                row=con.execute("select value from settings where key='folder'").fetchone()
+                if row and Path(row[0]).is_dir():self.folder=row[0]
+            try:self.progress()
+            except OSError as exc:self.status.emit('读取任务进度失败 '+str(exc))
+            self.refresh(True)
+        self.scanning=True
+        self.pool.submit(init)
+
+    @Slot(QUrl)
+    def choose(self,url):
+        if self.scanning:
+            self.status.emit('扫描中，请稍后切换目录')
+            return
+        self.folder=url.toLocalFile()
+        self.scan(True)
+
+    @Slot(bool)
+    def scan(self,force):
+        if self.scanning:return
+        self.scanning=True
+        self.pool.submit(self.refresh,force)
+
+    def refresh(self,force):
+        try:
+            games,n=db.index(self.folder,lambda i,total:self.status.emit(f'正在解析  {i} / {total}'))
+            current=casc.snapshot()
+            marks=casc.migrate_marks(db.verified_clients())
+            stamp=(current,marks)
+            if not force and not n and stamp==self.reportStamp and {g['path'] for g in games}==set(self.games):return
+            versions=casc.inventory(games,current,marks)
+            with closing(db.connect()) as con,con:
+                for v in versions.values():
+                    con.execute('insert or replace into versions values(?,?,?)',(int(v['build']),v['state'],json.dumps(v,ensure_ascii=False)))
+            for g in games:
+                assets.decorate(g)
+                v=versions.get(str(g.get('build')),{})
+                g['ready']=v.get('ready',False)
+                g['installed']=v.get('installed',False)
+                g['canLaunch']=v.get('canLaunch',False)
+                g['state']=v.get('state','异常')
+            self.reportStamp=stamp
+            self.result.emit((games,sorted(versions.values(),key=lambda v:int(v['build']),reverse=True),self.folder))
+        except Exception as e:self.failure.emit(str(e))
+        finally:self.scanning=False
+
+    @Slot(object)
+    def publish(self,data):
+        self.games={g['path']:g for g in data[0]}
+        self.loaded.emit(*data)
+        if not self.running:self.status.emit('本地索引已同步')
+
+    @Slot(str,str,bool)
+    def verifyClient(self,build,instance,enabled):
+        # 与扫描共用串行工作队列，避免旧的扫描结果覆盖用户操作。
+        game=next((g for g in self.games.values() if str(g.get('build'))==build),None)
+        def update():
+            try:
+                if not game or not instance:raise ValueError('只能标记已组装的客户端')
+                version=casc.inventory([game])[build]
+                if not version['installed'] or version['instance']!=instance:
+                    raise ValueError('客户端已变化，请刷新后再操作')
+                db.set_verified(build,instance,enabled)
+                self.refresh(True)
+            except Exception as exc:self.failure.emit(str(exc))
+        self.pool.submit(update)
+
+    @Slot(str,str,str)
+    def save(self,path,field,value):
+        if path not in self.games:return
+        data=value=='1' if field=='star' else value
+        self.games[path][field]=data
+        if field=='note':assets.decorate(self.games[path])
+        def write():
+            try:db.save(path,field,data)
+            except Exception as e:self.failure.emit(str(e))
+        self.pool.submit(write)
+
+    @Slot(str)
+    def locate(self,path):
+        if path in self.games:subprocess.Popen(['explorer.exe','/select,',str(Path(path))])
+
+    def submit(self,work):
+        if self.running:return
+        self.running=True
+        self.busy.emit(True)
+        def run():
+            try:work()
+            except Exception as e:self.failure.emit(str(e))
+            finally:
+                self.running=False
+                self.busy.emit(False)
+        self.jobs.submit(run)
+
+    @Slot(str)
+    def play(self,path):
+        if path not in self.games:return
+        if self.running:
+            self.failure.emit('请等待当前任务结束后再播放。')
+            return
+        g=self.games[path]
+        def work():
+            self.status.emit('检查客户端、录像与本地地图…')
+            if not g.get('canLaunch'):raise ValueError('当前版本的客户端或资源尚未就绪')
+            self.start_client(g['build'],'play',path)
+        self.submit(work)
+
+    @Slot(str,str)
+    def restore(self,b,op):
+        if op=='assemble':
+            self.submit(lambda:self.start_client(b,op))
+            return
+        if op not in ('check','download') or b in casc.native_state().get('versions',[]):return
+        def work():
+            report=recovery.execute(b,op,self.pending.pop(b,0),self.status.emit)
+            self.scan(True)
+            if report.get('corrupt'):
+                raise ValueError('发现损坏的资源，已保留原件。请检查校验报告。')
+            if report.get('pending'):
+                raise ValueError('仍有待校验对象，请检查校验报告。')
+            if op=='check' and b!='77692' and report.get('missing'):
+                cost=report.get('transferBytes',0)
+                if report.get('unknown'):raise ValueError('仍有无法定位的对象，详见完整性报告')
+                self.pending[b]=cost
+                self.confirm.emit('确认增量下载',f'版本 {b} 需传输约 {cost/2**30:.2f} GiB，失败重试可能增加流量。下载后可增量组装。','download',b)
+            elif report.get('missing'):raise ValueError('仍有缺少的对象，请查看校验报告')
+            else:self.status.emit('复核完成，结果已写入本机报告')
+        self.submit(work)
