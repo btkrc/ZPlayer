@@ -2,9 +2,9 @@
 
 # ZPlayer
 
-ZPlayer is a Windows replay manager for *Heroes of the Storm*. It identifies the game build that recorded each replay, rebuilds the matching client environment, and opens the replay in Blizzard’s original spectator view. Once the required files are local, you can watch offline without the Battle.net launcher or a login.
+ZPlayer is a Windows replay manager for *Heroes of the Storm*. It automatically identifies the game version used to record each match, rebuilds the corresponding client environment, and launches Blizzard’s original game engine in spectator mode. Once all required files are available locally, you can watch replays offline without launching Battle.net or signing in.
 
-**Multiple game versions share one native CASC store.** Each build keeps its own engine and configuration. ZPlayer uses content hashes to reuse identical resources across builds. Adding a version extends the shared archives and updates the index, saving the space a separate full installation would take.
+**Multiple game versions share a single native CASC store.** Each build retains its own engine and configuration. ZPlayer uses content hashes to identify and reuse identical resources across builds. When you add a build, ZPlayer appends only the missing content to the shared archives and updates the index. This saves the disk space a full installation of each version would require.
 
 ![ZPlayer’s build manager and shared CASC storage](images/zplayer-versions.webp)
 
@@ -17,19 +17,21 @@ py -3.13 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
-You can browse replays without installing the game. Playback requires legally obtained game data, including the matching engine, build metadata and maps. These files are not included. If you have a compatible resource backup, follow the [offline restore guide (in Chinese)](docs/OFFLINE-RESTORE.md) before first launch to initialize the shared store in an empty directory.
+You can browse replays without installing the game. ZPlayer can automatically download the game resources and map dependencies required by each historical build and rebuild the client environment. You don’t need to install *Heroes of the Storm* or the Battle.net desktop app beforehand.
 
-## From replay to offline playback
+This repository contains no original Blizzard game assets. If you already have a resource backup, you can follow the [offline restore guide](docs/OFFLINE-RESTORE.md) to restore the shared store without downloading the same files again.
 
-1. **Import replays.** Run `.\ZPlayer.cmd` and select **Open folder**. ZPlayer scans subfolders for `.StormReplay` files, reads the build number and Root key from each header, and indexes the results locally without changing the originals.
-2. **Get game resources.** In **Builds**, select a version and click **Check resources**. With a matching resource plan and source library, ZPlayer identifies missing objects and estimates the download. Confirm to fetch only the missing content. Historical files must still be available from the source.
-3. **Prepare maps.** If maps are missing, supply them locally or run `.\resume-maps.cmd` online. This downloader only accepts a predefined collection indexed under `replay/`. It reads replay dependencies, reuses cached files, downloads missing maps and verifies their SHA-256 hashes. Skip this step if the required maps are already local.
-4. **Assemble and play.** Once the shared store is initialized and resources are verified, select a replay and click **Play replay**. ZPlayer automatically assembles the build on first use and reuses it thereafter. You can also choose **Assemble** under **Builds** to prepare it in advance.
+## From import to offline playback
+
+1. **Import replays.** Run `.\ZPlayer.cmd` and click **Open folder**. ZPlayer scans the selected folder and its subfolders for `.StormReplay` files, reads the build number and Root key from each replay header, and creates a local index without modifying the original files.
+2. **Get game resources.** Under **Builds**, select the desired version and click **Check resources**. When a matching resource plan and source library are available, ZPlayer automatically identifies missing objects and estimates the download size. Once you confirm, it downloads only the missing content. Some historical files may no longer be available from the original source.
+3. **Prepare maps.** If maps are missing, provide the files locally or run `.\resume-maps.cmd` while online. The downloader supports only the predefined replay collection indexed under `replay/`. It automatically identifies map dependencies, reuses cached files, downloads missing maps, and verifies their SHA-256 hashes.
+4. **Assemble and play.** Once the shared store is initialized and the resources are verified, select a replay and click **Play replay**. ZPlayer automatically assembles the required build incrementally on first use and reuses it for subsequent replays. You can also click **Assemble** under **Builds** to prepare it in advance.
 5. **Watch offline.** ZPlayer checks the map dependencies, fills missing entries in Blizzard’s shared cache from the local map library, and starts the original Switcher with `-offline` to load the matching engine.
 
 ## Replay library
 
-Browse maps and team lineups, search by hero, player, map or build, and save favorites and notes. The interface defaults to Simplified Chinese on Chinese systems and English elsewhere. The language switch in the header remembers your choice. It leaves replay data and the game’s Simplified Chinese text and Mandarin audio settings unchanged.
+View maps and both teams’ lineups, search by hero, player, map, or build, mark replays as favorites, and add notes. The interface defaults to Simplified Chinese when the system language is Chinese and to English otherwise. The language switch in the header saves your preference. Changing the interface language leaves replay data and the game’s Simplified Chinese text and Mandarin audio settings unchanged.
 
 ## License
 
