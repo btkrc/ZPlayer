@@ -13,7 +13,7 @@ ROOT=Path(__file__).resolve().parents[1]
 sys.path[:0]=[str(ROOT/'tools/recovery'),str(ROOT/'src')]
 import restore_native as restore
 import client
-from zplayer import casc,database,integrity,map_store,locale_cn
+from zplayer import casc,database,integrity,map_store,locale_cn,launch_profile
 
 
 class Runtime(unittest.TestCase):
@@ -21,6 +21,25 @@ class Runtime(unittest.TestCase):
         tmp=tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.base=Path(tmp.name).resolve()
+
+    def test_all_installed_profiles(self):
+        # 只在临时目录建立联接。共享客户端保持原样，不运行游戏。
+        active=casc.CLIENT/'.build.info'
+        before=active.read_bytes()
+        versions=casc.native_state()['versions']
+        self.assertTrue(versions)
+        for build in versions:
+            with self.subTest(build=build):
+                info=(casc.NATIVE/(build+'.info')).read_bytes()
+                (self.base/(build+'.info')).write_bytes(info)
+                switch=launch_profile.prepare(self.base,casc.CLIENT,build,info)
+                profile=self.base/'profiles'/build
+                self.assertEqual(switch,profile/'Support64/HeroesSwitcher_x64.exe')
+                self.assertEqual((profile/'.build.info').read_bytes(),info)
+                self.assertEqual([p.name for p in (profile/'Versions').iterdir()],['Base'+build])
+                for rel in ['HeroesData/data',f'Versions/Base{build}/HeroesOfTheStorm_x64.exe']:
+                    self.assertTrue((profile/rel).samefile(casc.CLIENT/rel))
+        self.assertEqual(active.read_bytes(),before)
 
     def test_no_library(self):
         with closing(sqlite3.connect((ROOT/'runtime/zplayer.sqlite').as_uri()+'?mode=ro',uri=True)) as db:
@@ -51,7 +70,10 @@ class Runtime(unittest.TestCase):
              patch.object(client.native_replay,'lab',self.base):
             client.play('65006',replay,Mock())
             launch.assert_called_once()
-            self.assertEqual(launch.call_args.args[0].name,'HeroesSwitcher_x64.exe')
+            switch=launch.call_args.args[0]
+            self.assertEqual(switch,self.base/'profiles/65006/Support64/HeroesSwitcher_x64.exe')
+            self.assertTrue(switch.samefile(casc.CLIENT/'Support64/HeroesSwitcher_x64.exe'))
+            self.assertNotEqual(launch.call_args.args[1],replay)
             self.assertEqual(launch.call_args.args[1].read_bytes(),replay.read_bytes())
         self.assertFalse((self.base/'library').exists())
 

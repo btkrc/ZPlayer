@@ -6,6 +6,14 @@ ZPlayer is a Windows replay manager for *Heroes of the Storm*. It automatically 
 
 **Multiple game versions share a single native CASC store.** Each build retains its own engine and configuration. ZPlayer uses content hashes to identify and reuse identical resources across builds. When you add a build, ZPlayer appends only the missing content to the shared archives and updates the index. This saves the disk space a full installation of each version would require.
 
+## Replay recovery and direct engine startup
+
+An unresolved issue in Blizzard’s original client prevents some intact replays from loading. The cause is **how the client switches between engine versions**. A newer engine starts first, then hands the replay off to the historical engine through the Switcher. When the historical engine processes a player reconnect event, it can dereference a null pointer and crash.
+
+ZPlayer avoids this crash and lets you watch the entire replay without modifying the original file or game engine, or bypassing synchronization checks.
+
+ZPlayer reads the build number from the replay and launches the matching original engine directly. Skipping the initial launch of a newer engine eliminates the cross-version handoff and reduces startup overhead. All builds continue to share the same CASC store without duplicating game resources.
+
 ![ZPlayer’s build manager and shared CASC storage](images/zplayer-versions.webp)
 
 ## Installation

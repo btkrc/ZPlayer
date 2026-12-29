@@ -9,7 +9,7 @@ from native_increment import state,validate,pending
 from dual_casc import home,lab,client,reports,check,put,md
 from dual_test import digest,ensure_idle,scan,maps
 from zplayer.replays import read_header
-from zplayer import playback
+from zplayer import launch_profile, playback
 from zplayer.locale_cn import variables
 import json
 
@@ -34,15 +34,14 @@ def replay(path,launch,job=None):
     check(not pending.exists(),'存在未完成事务')
     validate(old)
     check(b in old['versions'],'请先增量组装 '+b)
-    leader=max(old['versions'],key=int)
     versions=json.loads((reports/'verification-plan.json').read_bytes())['versions']
+    configs={}
     for k in old['versions']:
+        configs[k],key=launch_profile.build_info(lab,k)
         exe=client/f'Versions/Base{k}/HeroesOfTheStorm_x64.exe'
         check(md(exe.read_bytes())==versions[k]['engine'],'引擎内容不符 '+k)
-        fields=(lab/(k+'.info')).read_text().splitlines()[1].split('|')
-        key=fields[2]
         cfg=(client/'HeroesData/config'/key[:2]/key[2:4]/key).read_bytes()
-        check(fields[7]=='127.0.0.1' and md(cfg)==key and ('root = '+versions[k]['root']) in cfg.decode().splitlines(),'配置错误')
+        check(md(cfg)==key and ('root = '+versions[k]['root']) in cfg.decode().splitlines(),'配置错误')
     check(header['root']==versions[b]['root'],'录像 Root 不匹配')
     switch=client/'Support64/HeroesSwitcher_x64.exe'
     check(digest(switch)=='607572b9ecadc899a17239751d5fee70944cffd7e055762461b11dcb7f9d0673','切换器不匹配')
@@ -52,13 +51,14 @@ def replay(path,launch,job=None):
     game=scan(copy,True)
     check(game['root']==header['root'] and game['build']==header['build'],'录像发生变化')
     missing=maps(game)
-    print('活动版本',leader,'录像',b,game['title'],header['duration'],'秒，地图依赖',len(game['handles']),'待补入缓存',len(missing),flush=True)
+    print('首启版本',b,game['title'],header['duration'],'秒，地图依赖',len(game['handles']),'待补入缓存',len(missing),flush=True)
     if launch:
         ensure_idle()
         check(not maps(game,fetch=True),'地图依赖不完整')
         cfg=variables().read_text('utf-8-sig').lower().splitlines()
         check(all('localeid'+x+'=zhcn' in cfg for x in ('assets','data')),'请先配置中文')
         ensure_idle()
+        switch=launch_profile.prepare(lab,client,b,configs[b])
         code=playback.start_switcher(switch,copy,job)
         check(not code,f'切换器退出码 {code}')
 
