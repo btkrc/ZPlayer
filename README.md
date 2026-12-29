@@ -2,7 +2,7 @@
 
 # ZPlayer
 
-ZPlayer is a Windows replay manager for *Heroes of the Storm*. It automatically identifies the game version used to record each match, rebuilds the corresponding client environment, and launches Blizzard’s original game engine in spectator mode. Once all required files are available locally, you can watch replays offline without launching Battle.net or signing in.
+ZPlayer is a Windows replay manager for *Heroes of the Storm*. It automatically identifies the game version used to record each match(including historical versions no longer supported by the official client), rebuilds the corresponding client environment, and launches Blizzard’s original game engine in spectator mode. Once all required files are available locally, you can watch replays offline without launching Battle.net or signing in.
 
 **Multiple game versions share a single native CASC store.** Each build retains its own engine and configuration. ZPlayer uses content hashes to identify and reuse identical resources across builds. When you add a build, ZPlayer appends only the missing content to the shared archives and updates the index. This saves the disk space a full installation of each version would require.
 
