@@ -4,12 +4,14 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 os.environ.setdefault('QT_QPA_PLATFORM','offscreen')
 os.environ.setdefault('QT_QUICK_BACKEND','software')
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'src'))
-from PySide6.QtCore import QObject,QLocale,QSettings,QUrl
+from PySide6.QtCore import QObject,QLocale,QSettings,QUrl,Qt
+from PySide6.QtTest import QTest
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickWindow
@@ -42,6 +44,37 @@ class Translation(unittest.TestCase):
         toggle=win.findChild(QObject,'languageToggle')
         play=win.findChild(QObject,'playReplayButton')
         self.assertEqual(play.property('text'),'Play replay')
+        clear=win.findChild(QObject,'clearResourcesButton')
+        win.setProperty('versionPage',True)
+        for installed,available in [(True,True),(False,False),(False,True)]:
+            win.setProperty('selectedVersion',dict(build='98858',version='98858',state='待组装',
+                                                    native=installed,installed=installed,canClean=available))
+            app.processEvents()
+            self.assertEqual(clear.property('visible'),available and not installed)
+        self.assertEqual(clear.property('text'),'Clear resources')
+        # 点击只预估；确认使用生成时的版本与令牌，重复确认不会再提交任务。
+        with patch.object(manager,'submit',side_effect=lambda work:work()),patch.object(manager,'start_client') as launch, \
+             patch('zplayer.controller.playback.ensure_idle'),patch('zplayer.controller.subprocess.run') as proc:
+            proc.return_value.returncode=0
+            proc.return_value.stdout='proof 2097152 3'
+            clear.click()
+            app.processEvents()
+            self.assertEqual(proc.call_args.args[0][-2:],['estimate-resources','98858'])
+            launch.assert_not_called()
+            self.assertEqual(win.property('op'),'purge')
+            self.assertIn('3 objects exclusive to build 98858',manager.localized(win.property('body'),'en'))
+            self.assertIn('2.00 MiB',win.property('body'))
+            self.assertEqual(manager.localized(win.property('message'),'en'),'Resource estimate ready')
+            QTest.keyClick(win,Qt.Key_Escape)
+            app.processEvents()
+            self.assertFalse(win.findChild(QObject,'confirmOperation').property('visible'))
+            launch.assert_not_called()
+            clear.click()
+            app.processEvents()
+            win.findChild(QObject,'confirmOperation').click()
+            manager.restore('98858','purge')
+            launch.assert_called_once_with('98858','purge',confirmation='proof')
+        win.setProperty('versionPage',False)
         menu=win.findChild(QObject,'favoriteMenu')
         button=win.findChild(QObject,'favoritesButton')
         heading=win.findChild(QObject,'replayHeading')
@@ -106,6 +139,7 @@ class Translation(unittest.TestCase):
         self.assertIn('账号等级    Lv.1234',details.property('details'))
         self.assertEqual(sort.property('currentIndex'),2)
         self.assertEqual(play.property('text'),'播放录像')
+        self.assertEqual(clear.property('text'),'清理资源')
         self.assertEqual(initial_language(QSettings(path,QSettings.IniFormat),QLocale('en_US')),'zh')
         toggle.click()
         app.processEvents()

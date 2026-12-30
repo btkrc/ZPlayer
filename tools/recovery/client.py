@@ -136,13 +136,18 @@ def clean(build,job):
 
 def main():
     parser=argparse.ArgumentParser()
-    parser.add_argument('action',choices=['play','assemble','clean','estimate','uninstall','register'])
+    parser.add_argument('action',choices=['play','assemble','clean','estimate','uninstall','register','estimate-resources','purge'])
     parser.add_argument('--folder',type=Path)
     parser.add_argument('--confirmation')
     parser.add_argument('build')
     parser.add_argument('--replay',type=Path)
     parser.add_argument('--confirm-clean',action='store_true')
     args=parser.parse_args()
+    if args.action=='estimate-resources':
+        from resource_cleanup import cleanup
+        with exclusive():
+            print(*cleanup(client_job.validate(args.build)))
+        return
     if args.action=='estimate':
         from native_uninstall import estimate
         with exclusive():
@@ -160,6 +165,9 @@ def main():
         elif args.action=='uninstall' and args.confirmation:
             from native_uninstall import uninstall
             uninstall(args.build,args.confirmation,job.update)
+        elif args.action=='purge' and args.confirmation:
+            from resource_cleanup import cleanup
+            cleanup(client_job.validate(args.build),args.confirmation,job.update)
         elif args.action=='clean' and args.confirm_clean:clean(args.build,job)
         else:raise ValueError('缺少录像路径或清理确认')
 

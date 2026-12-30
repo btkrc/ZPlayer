@@ -71,7 +71,11 @@ class Manager(QObject):
                 with (db.ROOT/'library/task.lock').open('r+b') as f:
                     msvcrt.locking(f.fileno(),msvcrt.LK_NBLCK,1)
             except OSError:running=True
-        if report.get('complete'):
+        summary=casc.load(db.DATA/'reports/verification-summary.json').get('versions',{})
+        incomplete=sum(1 for r in summary.values() if r.get('missing'))
+        if incomplete and not running:
+            text=f'共享库中有 {incomplete} 个版本缺少资源'
+        elif report.get('complete'):
             text='共享库增量已复核  '+str(report['verified'])+' 个对象'
         elif running and log.exists():
             with log.open('rb') as f:
@@ -259,20 +263,27 @@ class Manager(QObject):
             folder=self.folder
             self.submit(lambda:self.start_client(b,op,folder))
             return
-        if op=='estimate':
+        if op in ('estimate','estimate-resources'):
             def preview():
                 build=client_job.validate(b)
                 playback.ensure_idle()
-                proc=subprocess.run([sys.executable,'-B','-X','utf8',str(playback.TOOLS/'client.py'),'estimate',build],
+                if op=='estimate-resources':self.status.emit('正在核算独占资源及可回收空间…')
+                proc=subprocess.run([sys.executable,'-B','-X','utf8',str(playback.TOOLS/'client.py'),op,build],
                                     cwd=db.ROOT,capture_output=True,encoding='utf8',creationflags=subprocess.CREATE_NO_WINDOW)
                 if proc.returncode:raise ValueError('无法核对共享存储，请确认客户端空闲且索引完整')
+                if op=='estimate-resources':
+                    token,size,count=proc.stdout.split()
+                    self.status.emit('独占资源核算完成')
+                    self.pending['purge',build]=token
+                    self.confirm.emit('清理资源',f'清理版本 {build} 的 {count} 个独占对象，预计释放 {int(size)/2**20:,.2f} MiB。保留共享资源、版本登记和录像。再次组装前需重新下载，历史资源可能不再可用。','purge',build)
+                    return
                 token,size=proc.stdout.split()
                 self.pending['uninstall',build]=token
                 self.confirm.emit('卸载版本',f'卸载版本 {build}，预计释放 {int(size)/2**30:.2f} GiB。保留共享资源、原始资源库和录像。重新组装需要原始资源库及临时空间。','uninstall',build)
             self.submit(preview)
             return
-        if op=='uninstall':
-            token=self.pending.pop(('uninstall',b),None)
+        if op in ('uninstall','purge'):
+            token=self.pending.pop((op,b),None)
             if token:self.submit(lambda:self.start_client(b,op,confirmation=token))
             return
         if op=='assemble':
@@ -286,7 +297,7 @@ class Manager(QObject):
                 raise ValueError('发现损坏的资源，已保留原件。请检查校验报告。')
             if report.get('pending'):
                 raise ValueError('仍有待校验对象，请检查校验报告。')
-            if op=='check' and b!='77692' and report.get('missing'):
+            if op=='check' and report.get('missing') and (b!='77692' or report.get('cleaned')):
                 cost=report.get('transferBytes',0)
                 if report.get('unknown'):raise ValueError('仍有无法定位的对象，详见完整性报告')
                 self.pending[b]=cost

@@ -203,7 +203,14 @@ def summarize(db,meta):
         result[b]=dict(**v,build=b,verified=counts['valid'],missing=counts['missing'],pending=counts['pending'],
             corrupt=counts['corrupt'],complete=ok,encodedBytes=size,sources=dict(sources),engineState=engine[0],
             enginePack=engine[1],planSHA256=meta['sha256'])
+        if b=='77692' and counts['missing'] and cleaned_baseline(db,v['bit']):
+            result[b]['cleaned']=True
     return result
+
+def cleaned_baseline(db,bit):
+    """基准版只开放由资源清理产生的缺口，其他缺失仍按原保护规则处理。"""
+    return not db.execute("""select 1 from verification where state!='valid' and state='missing'
+        and mask & ? and (mask!=? or source is not 'cleanup' or pack is not null) limit 1""",(bit,bit)).fetchone()
 
 def missing_jobs(db,bits,expected):
     from download import split
@@ -282,7 +289,11 @@ def main():
         jobs=missing_jobs(db,bits,meta['sha256'])
         cost=sum(remaining(job) for job in jobs)
         if args.approved_bytes is not None and jobs:
-            check(args.build and args.build!='77692' and 0<=cost<=args.approved_bytes,'下载范围或流量不符')
+            check(args.build and 0<=cost<=args.approved_bytes,'下载范围或流量不符')
+            if args.build=='77692':
+                from zplayer.casc import native_state
+                check(args.build not in native_state().get('versions',[args.build]) and cleaned_baseline(db,bits),
+                      '已验收客户端不允许重新组装或下载')
             check(n<=args.limit and shutil.disk_usage(lib).free>cost+2_000_000_000,'待校验过多或空间不足')
             check(not db.execute("select 1 from verification where state!='valid' and state='corrupt' and mask & ? limit 1",(bits,)).fetchone(),'存在损坏对象')
             db.commit()

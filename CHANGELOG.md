@@ -1,22 +1,29 @@
+## [Unreleased]
+
+### Added
+
+- Clear downloaded resources exclusive to an unassembled build from the Builds page. Review the object count and estimated space savings before confirming. ZPlayer keeps the build registered, preserves resources referenced by other builds, and updates coverage so you can download the missing files and reassemble later.
+
 ## [v1.2.0]
 
 ### Added
 
-- Register a verified local resource package on the Builds page and assemble the new build in the shared CASC store. ZPlayer reuses existing objects and downloads only missing map dependencies.
-- Uninstall individual builds from the Builds page. Review the estimated disk space savings before confirming. Resources shared with other installed builds, the source library, and replay files are preserved.
-- Automatically fetch missing replay protocol tables for the exact base build from Blizzard's heroprotocol repository. ZPlayer checks installed protocols first and caches validated tables for offline use.
-- Use protocol 91756 for replay base build 98858 when the exact protocol is unavailable. This fallback is limited to the tested build pair and preserves the replay's original version.
-- Show a Creator badge when the replay owner's lobby ID uniquely matches a player and the account and slot agree. Observer and ambiguous records remain unmarked.
-- Show matching colored bars beside players in the same premade party when the replay contains a verified party identifier. Solo players and players with missing or ambiguous party data remain unmarked.
+- Import verified local resource packages from the Builds page and assemble builds in the shared CASC store. ZPlayer reuses existing resources and downloads only missing map dependencies.
+- Preview disk space savings before uninstalling an individual build. Resources needed by other installed builds, the source library, and replays are preserved.
+- Automatically download missing replay protocols from Blizzard's heroprotocol repository and cache them for offline use.
+- Fall back to a compatible protocol only when the exact protocol is unavailable and the specific pairing has been verified.
+- Show a Creator badge only when the replay uniquely identifies a player as its creator.
+- Mark members of the same premade party with matching colored bars when the replay provides reliable party data.
 
 ### Fixed
 
-- Use the matching Encoding and Install manifests for imported builds. This fixes the offline master index failure when playing build 98858 through its own launch profile.
-- Flush committed SQLite changes before assembly so newly registered resources are immediately available.
-- Resolve replay protocols locally during offline playback.
-- Show a rescan prompt when neither an exact nor a verified compatible protocol is available. Other replays continue to load ([#1](https://github.com/btkrc/ZPlayer/issues/1)).
-- Recognize custom games from the replay's game mode attribute when the matchmaking ID is absent. Preserve decoded talents and scores if later tracker events are damaged.
-- Correct hero portraits in Brawl and ARAM by using the hero that spawned in the match. Map alternate forms such as D.Va's pilot and the Lost Vikings controller to their hero portraits.
+- Fixed an index error that could prevent offline playback for an imported build.
+- Made newly registered resources immediately available for assembly.
+- Prevented network requests for replay protocols during offline playback.
+- Added a rescan prompt when no supported protocol is available for a replay. Other replays continue to load.
+- Fixed custom game detection when the matchmaking ID is missing.
+- Preserved talents and scores already read from a replay if later events are damaged.
+- Corrected mismatched hero portraits in Brawl and ARAM, including heroes with alternate forms.
 
 ## [v1.1.0]
 

@@ -3,6 +3,78 @@
   <context>
     <name>ZPlayer</name>
     <message>
+      <source>独占资源核算完成</source>
+      <translation>Resource estimate ready</translation>
+    </message>
+    <message>
+      <source>正在核算独占资源及可回收空间…</source>
+      <translation>Calculating exclusive resources and reclaimable space…</translation>
+    </message>
+    <message>
+      <source>资源包只读或正在使用</source>
+      <translation>A resource pack is read-only or in use.</translation>
+    </message>
+    <message>
+      <source>清理资源</source>
+      <translation>Clear resources</translation>
+    </message>
+    <message>
+      <source>清理版本 %1 的 %2 个独占对象，预计释放 %3 MiB。保留共享资源、版本登记和录像。再次组装前需重新下载，历史资源可能不再可用。</source>
+      <translation>Remove %2 objects exclusive to build %1 and free about %3 MiB? Shared resources, registration and replays will be kept. Reassembly requires downloading these files again. Older files may no longer be available.</translation>
+    </message>
+    <message>
+      <source>共享库中有 %1 个版本缺少资源</source>
+      <translation>Builds with missing resources: %1</translation>
+    </message>
+    <message>
+      <source>资源包路径或校验记录已改变</source>
+      <translation>A resource path or verification record has changed.</translation>
+    </message>
+    <message>
+      <source>版本引用计划不一致</source>
+      <translation>Build references do not match the verification plan.</translation>
+    </message>
+    <message>
+      <source>请先复核共享资源库</source>
+      <translation>Verify the shared resource library first.</translation>
+    </message>
+    <message>
+      <source>没有可安全清理的独占资源</source>
+      <translation>No exclusive resources can be safely removed.</translation>
+    </message>
+    <message>
+      <source>资源包索引不一致</source>
+      <translation>Resource pack index mismatch.</translation>
+    </message>
+    <message>
+      <source>保留共享资源</source>
+      <translation>Preserving shared resources</translation>
+    </message>
+    <message>
+      <source>资源包目标路径冲突</source>
+      <translation>Destination resource pack already exists or is redirected.</translation>
+    </message>
+    <message>
+      <source>压实后内容不一致</source>
+      <translation>Compacted data failed verification.</translation>
+    </message>
+    <message>
+      <source>剩余资源校验失败</source>
+      <translation>Verification of the remaining resources failed.</translation>
+    </message>
+    <message>
+      <source>账本完整性检查失败</source>
+      <translation>Verification database integrity check failed.</translation>
+    </message>
+    <message>
+      <source>事务目录异常</source>
+      <translation>Invalid transaction directory.</translation>
+    </message>
+    <message>
+      <source>清理完成</source>
+      <translation>Resources cleared</translation>
+    </message>
+    <message>
       <source>登记本地增量</source>
       <translation>Import local resources</translation>
     </message>

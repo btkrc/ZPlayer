@@ -85,7 +85,7 @@ RowLayout {
             }
             RowLayout {
                 Layout.fillWidth:true
-                visible:!!ver.installed || ver.state==="待组装" || !!ver.managed
+                visible:!!ver.installed || ver.state==="待组装" || !!ver.managed || !!ver.canClean
                 ActionBox {
                     objectName:"verifyClientButton"
                     visible:!!ver.installed
@@ -103,6 +103,14 @@ RowLayout {
                     enabled:visible&&!host.busy&&!host.unionBusy&&!host.activeJob
                     Layout.fillWidth:true
                     onClicked:backend.restore(ver.build,"estimate")
+                }
+                ActionBox {
+                    objectName:"clearResourcesButton"
+                    visible:!ver.native&&!ver.installed&&!!ver.canClean
+                    text:qsTranslate("ZPlayer","清理资源")
+                    enabled:visible&&!host.busy&&!host.unionBusy&&!host.activeJob
+                    Layout.fillWidth:true
+                    onClicked:backend.restore(ver.build,"estimate-resources")
                 }
                 ActionBox {
                     objectName:"assembleClientButton"

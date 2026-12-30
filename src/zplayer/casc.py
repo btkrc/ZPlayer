@@ -142,7 +142,7 @@ def inventory(games,current=None,marks=None):
         from .database import verified_clients
         marks=verified_clients()
     from .progress import percent
-    from .integrity import stage
+    from .integrity import stage,exclusive_masks
     records,dirty,_=current or snapshot()
     from .integrity import signature
     plan=load(REPORTS/'verification-plan.json').get('versions',{})
@@ -153,6 +153,7 @@ def inventory(games,current=None,marks=None):
     try:shared_size=native_size(index)
     except (OSError,ValueError,IndexError):shared_size=0
     chinese=locale_cn.configured()
+    candidates=exclusive_masks(ROOT) if records else ()
     result={}
     for g in games:
         if not g.get('build'):continue
@@ -210,6 +211,8 @@ def inventory(games,current=None,marks=None):
             canRegister=bool(root and candidate.get('root')==root and candidate.get('version')==g['version']),
             canLaunch=state in ('可播放','待播放验证','待组装'),managed=False,
             instance='',installed=False,native=False,
+            canClean=bool(shared_size and not flags and b in plan and record.get('bit') in candidates
+                          and record['bit']==plan[b]['bit'] and record.get('root')==root),
             locale='组装时配置中文',disk='未组装',
             integrity=integrity,shared=shared,engine=engineText)
     return result

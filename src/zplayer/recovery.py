@@ -5,7 +5,10 @@ from .playback import TOOLS
 
 def execute(build,operation,limit,notify):
     b=str(int(build))
-    if b=='77692' and operation!='check':raise ValueError('已验收客户端不允许重新组装或下载')
+    if b=='77692' and operation=='download':
+        from .casc import native_state
+        state=native_state()
+        if b in state.get('versions',[b]):raise ValueError('已验收客户端不允许重新组装或下载')
     if operation not in ('check','download'):raise ValueError('不支持的校验操作')
     args=[TOOLS/'ledger.py',b]
     if operation=='download':

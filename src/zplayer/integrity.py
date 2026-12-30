@@ -1,9 +1,31 @@
 """共享库校验证据。界面只读包元数据，不在刷新时解码对象。"""
 from contextlib import closing
+from functools import lru_cache
 from pathlib import Path
-import json,sqlite3
+import json,re,sqlite3
 
 ROOT=Path(__file__).resolve().parents[2]
+
+def managed_pack(name):
+    """只允许清理下载器及本地登记工具创建的包，排除历史研究缓存和地图。"""
+    return bool(re.fullmatch(r'library/packs/(?:[0-9a-f]{64}/)?[0-9a-f]{32}(?:\.pack)?',name or ''))
+
+@lru_cache(maxsize=2)
+def _exclusive_masks(path,stamp,wal):
+    # 列表刷新复用同一代账本的候选位图。确认时在独占锁内重新核对实际引用层。
+    with closing(sqlite3.connect(path.as_uri()+'?mode=ro',uri=True,timeout=2)) as db:
+        return frozenset(mask for mask,p in db.execute("""select distinct mask,pack from verification
+            where state='valid' and mask>0 and (mask & (mask-1))=0 and pack like 'library/packs/%'""")
+            if managed_pack(p))
+
+def exclusive_masks(home):
+    """返回至少有一个已校验独占下载对象的版本位。"""
+    path=home/'library/objects.sqlite'
+    try:
+        stamp=signature(path)
+        return _exclusive_masks(path,stamp,signature(path.with_name('objects.sqlite-wal'))) if stamp else ()
+    except (sqlite3.Error,OSError):
+        return ()
 
 def signature(path):
     try:

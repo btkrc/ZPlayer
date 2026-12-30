@@ -50,8 +50,13 @@ class Runtime(unittest.TestCase):
         self.enterContext(patch.object(integrity,'status',side_effect=AssertionError('读取原始数据库')))
         self.enterContext(patch.object(casc,'SHARED',self.base/'cache'))
         versions=casc.inventory(games)
-        self.assertEqual(set(versions),set(casc.native_state()['versions']))
-        self.assertTrue(all(v['installed'] and v['canLaunch'] and v['state']=='待播放验证' for v in versions.values()))
+        installed=set(casc.native_state()['versions'])
+        self.assertEqual(set(versions),{str(g['build']) for g in games if g.get('build')})
+        self.assertEqual({b for b,v in versions.items() if v['installed']},installed)
+        for b,v in versions.items():
+            self.assertFalse(v.get('canClean'))
+            self.assertEqual(v['canLaunch'],b in installed)
+            if b in installed:self.assertEqual(v['state'],'待播放验证')
         token=versions['65006']['instance']
         database.set_verified('65006',token,True)
         self.assertTrue(casc.inventory(games)['65006']['ready'])

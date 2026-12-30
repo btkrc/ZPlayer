@@ -13,6 +13,17 @@ from verification_plan import records
 DATA = Path('client/HeroesData/data')
 
 
+def confirmation(build, old, plan, scope):
+    """确认只对当前客户端代、引用计划和本次回收范围有效。"""
+    return hashlib.sha256(json.dumps([build, old, plan, scope], sort_keys=True).encode()).hexdigest()
+
+
+def verify_compacted(output, digest):
+    """压实后从磁盘回读，核对所有保留内容的顺序及字节。"""
+    with output.open('rb') as verify:
+        check(hashlib.file_digest(verify,'sha256').digest()==digest.digest(),'压实后内容不一致')
+
+
 def estimate(build):
     """绑定当前代和计划，确认后若任一发生变化，必须重新估算。"""
     old = n.state()
@@ -30,7 +41,7 @@ def estimate(build):
     check(folder.resolve()==folder and exe.resolve()==exe and list(folder.iterdir())==[exe]
           and exe.stat().st_nlink==1 and md(exe.read_bytes())==specs[build]['engine'], '引擎目录与清单不符')
     size = exe.stat().st_size + sum(entry[1] for entry in drops.values())
-    token = hashlib.sha256(json.dumps([build, old, plan, size], sort_keys=True).encode()).hexdigest()
+    token = confirmation(build, old, plan, size)
     return token, size, drops, keep, old
 
 
@@ -111,8 +122,7 @@ def _stage(job, drops, old, progress):
         if not output.stat().st_size:
             output.unlink()
         else:
-            with output.open('rb') as verify:
-                check(hashlib.file_digest(verify,'sha256').digest()==digest.digest(),'压实后内容不一致')
+            verify_compacted(output,digest)
     n.pack(dest,{},existing=buckets)
     for f in dest.glob('*.idx'):
         with f.open('ab') as stream:
