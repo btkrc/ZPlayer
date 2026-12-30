@@ -4,11 +4,13 @@ import importlib
 import re
 from pathlib import Path
 from datetime import datetime, timezone
+from typing import NamedTuple
 
 ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT/'.deps'))
 import mpyq
 import heroprotocol
+from heroprotocol.decoders import BitPackedBuffer, TruncatedError
 sys.path.insert(0,str(Path(heroprotocol.__file__).parent/'versions'))
 import protocol77692
 
@@ -34,8 +36,40 @@ def read_header(f):
 TAG_SUFFIX = re.compile(rb'#[0-9]{4,10}(?![0-9])')
 
 
-def account_levels(lobby, build, major):
-    """用两次出现的 Hero 标识定位大厅记录，按区服、子服和账号 ID 关联。"""
+class _LobbyRecord(NamedTuple):
+    separator: int
+    stop: int
+    level: int
+    party: int | None
+
+
+def _party_key(record, shift, build, cooperative):
+    """从已定位的双 Toon 记录读取完整的 64 位组队键，校验尾部对齐后才采用。"""
+    buf = BitPackedBuffer(record)
+    read = buf.read_bits
+    try:
+        # 两个 Toon 的固定部分共 26 字节，第二个使用变长内部账号。
+        read(shift + 26 * 8)
+        buf.read_aligned_bytes(read(7) + 2)
+        read(8 + 25 * 8 + 24 + (64 if cooperative else 0) + 7)
+        if not read(1):
+            read(read(12) + 1)  # 可选的收藏位图及结束位
+        # 禁言、语音处罚与工作人员标志在不同版本中占用的位数不同。
+        read(1 + 2 * (build >= 61718) + (build >= 66977))
+        if not read(1):
+            return None
+        key = read(64)
+        read(1)
+        tag = buf.read_aligned_bytes(read(7))
+        if buf.done() and re.fullmatch(rb'[^#]+#[0-9]{4,10}', tag):
+            return key or None
+    except TruncatedError:
+        pass
+    return None
+
+
+def account_levels(lobby, build, major, cooperative=False):
+    """按区服、子服和账号 ID 索引大厅记录，提取账号等级及可选的预组队键。"""
     if build < (51978 if major == 2 else 52860):
         return {}
     records = []
@@ -57,10 +91,10 @@ def account_levels(lobby, build, major):
                 continue
             if field(pos+1, 4) == field(pos+18, 4) == hero:
                 toon = field(pos, 1), field(pos+5, 4), field(pos+9, 8)
-                records.append((pos, toon))
+                records.append((pos, toon, shift))
     records.sort()
     result = {}
-    for index, (pos, toon) in enumerate(records):
+    for index, (pos, toon, shift) in enumerate(records):
         # 下一条记录的角色信息前有四字节标识。等级紧随对齐后的 BattleTag。
         last = index + 1 == len(records)
         end = len(lobby) if last else records[index+1][0] - 4
@@ -73,7 +107,8 @@ def account_levels(lobby, build, major):
         if stop+4 > end or (not last and stop+4 != end):
             result[toon] = None
             continue
-        result[toon] = (match.start(), stop, int.from_bytes(lobby[stop:stop+4], 'big'))
+        party = _party_key(lobby[pos:stop], shift, build, cooperative)
+        result[toon] = _LobbyRecord(match.start(), stop, int.from_bytes(lobby[stop:stop+4], 'big'), party)
     return result
 
 
@@ -83,7 +118,7 @@ def account_level(lobby, levels, player):
     name = player.get('m_name')
     if not record or not name or player.get('m_control') != 2:
         return None
-    separator, stop, level = record
+    separator, stop, level, _ = record
     start = separator - len(name)
     if start < 2 or lobby[start:separator] != name or not 0 < level < 65535:
         return None
@@ -95,7 +130,29 @@ def account_level(lobby, levels, player):
     return None
 
 
+def _mark_parties(players, keys):
+    # 不持久化原始组队键，仅保留本场内的颜色编号。跨阵营冲突时放弃该组。
+    groups = {}
+    for player, key in zip(players, keys):
+        if key and player['account']:
+            groups.setdefault(key, []).append(player)
+    number = 0
+    for members in groups.values():
+        if (2 <= len(members) <= 5 and len({p['side'] for p in members}) == 1
+                and len({p['account'] for p in members}) == len(members)):
+            number += 1
+            for player in members:
+                player['party'] = number
+
+
+# 部分事件记录的是驾驶员、控制器或变身单位，头像以英雄本体命名。
+HERO_FORMS = {'DVaPilot':'DVa', 'DVaMech':'DVa', 'LostVikingsController':'LostVikings',
+              'AlexstraszaDragon':'Alexstrasza', 'GreymaneWorgen':'Greymane',
+              'DeathwingWorldBreaker':'Deathwing'}
+
+
 def parse(path):
+    """读取大厅和追踪数据，保留缺失可选数据时仍可显示的阵容。"""
     with path.open('rb') as f:
         r=read_header(f)
         p=importlib.import_module('protocol%d'%r['base'])
@@ -107,6 +164,7 @@ def parse(path):
             title=text(d.get('m_title')),handles=[x.hex() for x in d.get('m_cacheHandles') or []],
             players=[],warnings=[],mode='未知',region='未知')
         slots={}
+        mode=None
         try:
             init=p.decode_replay_initdata(a.read_file('replay.initData'))['m_syncLobbyState']
             opts=init['m_gameDescription']['m_gameOptions']
@@ -115,7 +173,8 @@ def parse(path):
             slots={s['m_workingSetSlotId']:s for s in init['m_lobbyState']['m_slots'] if s.get('m_workingSetSlotId') is not None}
         except Exception as e:r['warnings'].append('大厅信息不可用 '+str(e))
         lobby=a.read_file('replay.server.battlelobby') or b''
-        levels=account_levels(lobby,r['base'],int(r['version'].split('.')[0]))
+        levels=account_levels(lobby,r['base'],int(r['version'].split('.')[0]),mode==50021)
+        party_keys=[]
         for j,pl in enumerate(d['m_playerList']):
             if pl.get('m_observe'):continue
             t=pl['m_toon']
@@ -123,19 +182,30 @@ def parse(path):
             account='-'.join([str(t['m_region']),text(t['m_programId']),str(t['m_realm']),str(t['m_id'])]) if t['m_id'] else ''
             if t['m_id']: r['region']=REGIONS.get(t['m_region'],str(t['m_region']))
             name=text(pl['m_name'])
+            record=levels.get((t['m_region'],t['m_realm'],t['m_id']))
+            party_keys.append(record.party if record and pl.get('m_control')==2 else None)
             tags=set(re.findall(re.escape(pl['m_name'])+rb'#[0-9]{4,10}(?![0-9])',lobby)) if name else set()
             r['players'].append(dict(name=name,account=account,tag=text(next(iter(tags))) if len(tags)==1 else '',
                 accountLevel=account_level(lobby,levels,pl),
                 hero=text(pl.get('m_hero')),code=text(slots.get(slot,{}).get('m_hero')),side=pl['m_teamId'],
                 won=pl['m_result']==1,slot=slot,k=None,d=None,a=None,talents=[]))
+        _mark_parties(r['players'],party_keys)
+        spawned,final,setup={},{},{}
         try:
             skills={}
             stats={}
             for event in p.decode_replay_tracker_events(a.read_file('replay.tracker.events')):
-                if event.get('m_eventName')==b'TalentChosen':
+                if event['_event'].endswith('.SPlayerSetupEvent') and event.get('m_slotId') is not None:
+                    setup[event['m_slotId']]=event['m_playerId']
+                kind=event.get('m_eventName')
+                if kind in (b'TalentChosen',b'PlayerSpawned',b'EndOfGameTalentChoices'):
                     fields={x['m_key']:x['m_value'] for field in ('m_intData','m_stringData') for x in event.get(field) or []}
-                    if b'PlayerID' in fields and fields.get(b'PurchaseName'):
+                    if kind==b'TalentChosen' and b'PlayerID' in fields and fields.get(b'PurchaseName'):
                         skills.setdefault(fields[b'PlayerID'],[]).append(text(fields[b'PurchaseName']))
+                    elif kind!=b'TalentChosen' and b'PlayerID' in fields and fields.get(b'Hero'):
+                        code=text(fields[b'Hero']).removeprefix('Hero')
+                        source=spawned if kind==b'PlayerSpawned' else final
+                        source.setdefault(fields[b'PlayerID'],HERO_FORMS.get(code,code))
                 if event['_event'].endswith('SScoreResultEvent'):
                     stats.update({x['m_name']:x['m_values'] for x in event['m_instanceList']})
             for player in r['players']:
@@ -146,5 +216,11 @@ def parse(path):
                     values=stats.get(field,[])
                     if n<len(values) and values[n]:player[k]=values[n][-1]['m_value']
         except Exception as e:r['warnings'].append('追踪数据不完整 '+str(e))
+        for player in r['players']:
+            # 乱斗大厅的预选英雄可能与出生英雄完全不同，不能用作兜底。
+            pid=setup.get(player['slot'])
+            code=spawned.get(pid) or final.get(pid)
+            if code or mode in (50031,50101):
+                player['code']=code or ''
         return r
 

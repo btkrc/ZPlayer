@@ -3,6 +3,10 @@
   <context>
     <name>ZPlayer</name>
     <message>
+      <source>同色竖线表示预组队</source>
+      <translation>Matching bars indicate a premade party</translation>
+    </message>
+    <message>
       <source>拖动调整收藏夹顺序</source>
       <translation>Drag to reorder folders</translation>
     </message>

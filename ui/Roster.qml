@@ -8,6 +8,8 @@ ColumnLayout {
     required property bool red
     signal inspect(var player)
     property color tint: red?"#ff859b":"#6bd8ff"
+    // 每方五人最多组成两个多人小队，两边共用同一套编号。
+    readonly property var partyColors: ["#ffcf63", "#56e3dc", "#cc99ff", "#ff9472"]
     spacing:3
     Rectangle {
         Layout.fillWidth:true;Layout.preferredHeight:37
@@ -31,6 +33,11 @@ ColumnLayout {
             Layout.fillWidth:true;Layout.fillHeight:true;Layout.minimumHeight:43
             color:area.containsMouse?(team.red?"#54203f":"#183e75"):(team.red?"#d22d1736":"#d20c2041")
             border.width:1;border.color:area.containsMouse?team.tint:team.red?"#513052":"#203661"
+            Rectangle {
+                x:1; y:2; width:3; height:parent.height-4
+                visible:!!entry.modelData.party
+                color:team.partyColors[entry.modelData.party-1] || "transparent"
+            }
             RowLayout {
                 anchors.fill:parent;anchors.leftMargin:5;anchors.rightMargin:10;spacing:9
                 Rectangle {
@@ -76,7 +83,8 @@ ColumnLayout {
             MouseArea {id:area;anchors.fill:parent;hoverEnabled:true;cursorShape:Qt.PointingHandCursor;onClicked:team.inspect(entry.modelData)}
             ToolTip.visible:area.containsMouse
             ToolTip.delay:500
-            ToolTip.text:qsTranslate("ZPlayer","查看账号与天赋")
+            ToolTip.text:(entry.modelData.party?qsTranslate("ZPlayer","同色竖线表示预组队")+"\n":"")
+                +qsTranslate("ZPlayer","查看账号与天赋")
         }
     }
 }

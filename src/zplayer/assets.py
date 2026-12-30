@@ -64,6 +64,19 @@ def skill(key,language):
     return key
 
 
+@lru_cache(maxsize=1)
+def _portrait_codes():
+    # 追踪流缺失时，按本地化英雄名反查有对应头像的内部代号，跳过同名变身形态。
+    lookup={}
+    for locale in ('zhcn','enus'):
+        for key,label in strings(locale).items():
+            if key.startswith('hero/name/'):
+                code=key.split('/')[-1]
+                if art('storm_ui_glues_draft_portrait_'+code):
+                    lookup[label]=code
+    return lookup
+
+
 def decorate(g):
     title=g.get('title','')
     g['titleZh']=MAP_ZH.get(title,title)
@@ -75,9 +88,14 @@ def decorate(g):
     g['time']=f'{t//60:02}:{t%60:02}'
     en,zh,talents=names(g.get('root') or '')
     for p in g.get('players',[]):
-        p['portrait']=art('storm_ui_glues_draft_portrait_'+p['code'].lower())
         p['heroEn']=en.get(p['hero'],p['hero'])
         p['heroZh']=zh.get(p['hero'],p['hero'])
+        p['portrait']=art('storm_ui_glues_draft_portrait_'+p['code'].lower()) if p['code'] else ''
+        if not p['portrait']:
+            lookup=_portrait_codes()
+            code=lookup.get(p['heroZh']) or lookup.get(p['heroEn'])
+            if code:
+                p['portrait']=art('storm_ui_glues_draft_portrait_'+code)
         for field,locale,index in [('skills','zhcn',0),('skillsEn','enus',1)]:
             p[field]=[talents[k.lower()][index] if k.lower() in talents else skill(k,locale) for k in p['talents']]
     g['query']=' '.join([str(g.get(k,'')) for k in ('file','version','mode','region','titleZh','titleEn','note')]+

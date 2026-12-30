@@ -1,3 +1,13 @@
+## [Unreleased]
+
+### Added
+
+- Show matching colored bars beside players in the same premade party when the replay contains a verified party identifier. Solo players and players with missing or ambiguous party data remain unmarked.
+
+### Fixed
+
+- Correct hero portraits in Brawl and ARAM by using the hero that spawned in the match. Map alternate forms such as D.Va's pilot and the Lost Vikings controller to their hero portraits.
+
 ## [v1.1.0]
 
 ### Added

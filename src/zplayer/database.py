@@ -8,7 +8,7 @@ from .replays import parse,ROOT
 
 DATA=ROOT/'runtime'
 DB=DATA/'zplayer.sqlite'
-SCHEMA=3
+SCHEMA=4
 
 def connect():
     DATA.mkdir(exist_ok=True)
