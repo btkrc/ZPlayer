@@ -2,9 +2,11 @@
 
 # ZPlayer
 
-ZPlayer is a Windows replay manager for *Heroes of the Storm*. It automatically identifies the game version used to record each match(including historical versions no longer supported by the official client), rebuilds the corresponding client environment, and launches Blizzard’s original game engine in spectator mode. Once all required files are available locally, you can watch replays offline without launching Battle.net or signing in.
+ZPlayer is a Windows replay manager for *Heroes of the Storm*. It automatically identifies the game version used to record each match (including older versions no longer supported by the official client), rebuilds the corresponding client environment, and launches Blizzard’s original game engine in spectator mode. Once all required files are available locally, you can watch replays offline without launching Battle.net or signing in.
 
 **Multiple game versions share a single native CASC store.** Each build retains its own engine and configuration. ZPlayer uses content hashes to identify and reuse identical resources across builds. When you add a build, ZPlayer appends only the missing content to the shared archives and updates the index. This saves the disk space a full installation of each version would require.
+
+ZPlayer can rebuild clients and play replays offline for all historical versions except *Heroes of the Storm* 1.0. It automatically retrieves and caches official replay protocols, so you don’t need to update the protocol library manually.
 
 ## Replay recovery and direct engine startup
 
@@ -27,7 +29,7 @@ py -3.13 -m venv .venv
 
 You can browse replays without installing the game. ZPlayer can automatically download the game resources and map dependencies required by each historical build and rebuild the client environment. You don’t need to install *Heroes of the Storm* or the Battle.net desktop app beforehand.
 
-This repository contains no original Blizzard game assets. If you already have a resource backup, you can follow the [offline restore guide](docs/OFFLINE-RESTORE.md) to restore the shared store without downloading the same files again.
+This repository contains no original Blizzard game assets. If you already have a resource backup, you can follow the offline restore guide to restore the shared store without downloading the same files again.
 
 ## From import to offline playback
 

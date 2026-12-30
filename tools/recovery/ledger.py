@@ -2,10 +2,41 @@
 import argparse,struct,collections,shutil,hashlib,json,msvcrt,re,sqlite3,sys,time,zlib
 from pathlib import Path
 from contextlib import closing
-from verification_plan import reports,plan,fmt,read,targets
+from verification_plan import reports,plan,fmt,read,targets,records
 from download import lib,home,verify_one,save,check,md
 sys.path.insert(0,str(home/'src'))
 from zplayer.integrity import signature
+
+def checked_targets(meta):
+    """原版本仍按发行清单核对，追加段还须同时匹配账本固定的摘要及父链。"""
+    expected=targets()
+    if meta.get('layers'):
+        with closing(sqlite3.connect((lib/'objects.sqlite').as_uri()+'?mode=ro',uri=True)) as db:
+            fixed=dict(db.execute('select build,digest from verification_layers'))
+        check(set(fixed.values())==set(meta['layers']),'追加层与账本不符')
+        for b,digest in fixed.items():
+            check(b not in expected and len(digest)==64 and all(c in '0123456789abcdef' for c in digest),'追加标识无效')
+            segment=read(reports/digest/'meta.json')
+            check(segment['build']==b,'登记版本不符')
+            expected[b]=segment['spec']
+        for _ in records(reports,meta):pass
+    return expected
+
+def checked_base():
+    """追加计划只能依附于已核对的只读基线，不修改历史账本或补写旧证据。"""
+    meta=read(reports/'verification-plan.json')
+    check(hashlib.sha256(plan.read_bytes()).hexdigest()==meta['sha256'],'基础计划摘要不符')
+    expected=checked_targets(meta)
+    check(expected.keys()==meta['versions'].keys() and all(
+        all(meta['versions'][b][k]==x for k,x in v.items()) for b,v in expected.items()),'基础版本集合或编号不符')
+    with closing(sqlite3.connect((lib/'objects.sqlite').as_uri()+'?mode=ro',uri=True)) as db:
+        db.execute('begin')
+        check(db.execute('select plan from verification_meta where id=1').fetchone()==(meta['sha256'],),'账本摘要不符')
+        check(not db.execute('select 1 from verification_dirty limit 1').fetchone(),'存在变化对象')
+        check(not db.execute("select 1 from verification where state!='valid' limit 1").fetchone(),'存在未验证对象')
+        for p,stamp in db.execute('select pack,stamp from verification_packages'):
+            check(stamp and signature(home/p)==stamp,'基础资源包变化 '+p)
+    return meta
 
 def schema(db):
     db.executescript("""
@@ -180,7 +211,8 @@ def missing_jobs(db,bits,expected):
     if not missing:return []
     data=plan.read_bytes()
     check(hashlib.sha256(data).hexdigest()==expected,'本地计划校验失败')
-    rows=sorted((a.hex(),o,n,k,e) for k,mask,e,n,a,o,_ in fmt.iter_unpack(data) if k in missing)
+    meta=read(reports/'verification-plan.json')
+    rows=sorted((a.hex(),o,n,k,e) for k,mask,e,n,a,o,_ in records(reports,meta) if k in missing)
     check(len(rows)==len(missing),'缺失对象无法完整定位')
     return split(rows,set())
 
@@ -225,7 +257,7 @@ def main():
     args=parser.parse_args()
     meta=read(reports/'verification-plan.json')
     versions=meta['versions']
-    current=targets()
+    current=checked_targets(meta)
     check(current.keys()==versions.keys(),'历史版本集合不符')
     for b,v in current.items():
         check(all(versions[b][k]==val for k,val in v.items()),'本地 Root 或引擎清单改变，需重建引用表')

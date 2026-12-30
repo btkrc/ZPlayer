@@ -8,7 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 from zplayer import replays
 
 
-def party_record(build, shift, key, collection=False):
+def party_record(build, shift, key, collection=False, *, account=17, prefix=()):
     """按历史协议拼接账号记录，覆盖不同位偏移和可选字段。"""
     data = bytearray()
     pos = 0
@@ -23,13 +23,17 @@ def party_record(build, shift, key, collection=False):
             data[-1] |= ((value >> width) & ((1 << bits)-1)) << (pos % 8)
             pos += bits
 
-    write(shift)
+    for width, value in prefix:
+        write(width, value)
+    if not prefix:
+        write(shift)
+    assert pos % 8 == shift
     for index in range(2):
         write(8, 5)
         write(32, 0x4865726f)
         write(32, 1)
         if index == 0:
-            write(64, 17)
+            write(64, account)
     write(7)
     write(-pos % 8)
     write(16)
@@ -54,6 +58,35 @@ def party_record(build, shift, key, collection=False):
 
 
 class Roster(unittest.TestCase):
+    def test_owner_by_lobby_id(self):
+        def player(account, slot):
+            return dict(m_name=b'Same', m_control=2, m_observe=0, m_workingSetSlotId=slot,
+                        m_toon=dict(m_id=account, m_region=5, m_realm=1, m_programId=b'Hero'))
+
+        first, second = player(17, 7), player(19, 1)
+        for build in (55010, 65006, 77692, 98858):
+            boost = int(build >= 69947)
+            def find(owner=81, other=81, count=2, seed=42, slot=1, players=(second, first)):
+                header = [(32, 42), (32, owner), (5, count), (32, 95), (5, 7)]
+                lobby = party_record(build, 2, None, prefix=header)
+                lobby += party_record(build, 5+boost, None, account=19,
+                                      prefix=[(boost, 0), (32, other), (5, slot)])
+                records = replays._lobby_records(lobby, build)
+                return replays._replay_owner(lobby, records, seed, players)
+
+            self.assertIs(find(), second)
+            self.assertIs(find(owner=95), first)
+            self.assertIsNone(find(owner=9))
+            self.assertIsNone(find(owner=95, other=95))
+            self.assertIsNone(find(count=3))
+            self.assertIsNone(find(seed=None))
+            self.assertIsNone(find(seed=43))
+            self.assertIsNone(find(slot=7))
+            self.assertIsNone(find(players=(first,)))
+            self.assertIsNone(find(players=(first, player(20, 1))))
+            self.assertIsNone(find(players=(first, dict(second, m_observe=1))))
+            self.assertIsNone(find(players=(first, second, second)))
+
     def test_party_versions(self):
         for build in (55010, 65006, 67462, 87990):
             for shift in (2, 6 if build >= 69947 else 5):
@@ -93,3 +126,21 @@ class Roster(unittest.TestCase):
                     m_intData=[dict(m_key=b'PlayerID', m_value=8)],
                     m_stringData=[dict(m_key=b'Hero', m_value=unit)])]
                 self.assertEqual(replays.parse(Path(__file__))['players'][0]['code'], expected)
+
+            def damaged_events():
+                yield dict(_event='Tracker.SStatGameEvent', m_eventName=b'TalentChosen',
+                           m_intData=[dict(m_key=b'PlayerID', m_value=3)],
+                           m_stringData=[dict(m_key=b'PurchaseName', m_value=b'Talent')])
+                raise ValueError('追踪流截断')
+
+            def read_file(name):
+                if name == 'replay.server.battlelobby':
+                    raise ValueError('大厅流损坏')
+                return b''
+
+            archive.return_value.read_file.side_effect = read_file
+            events.return_value = damaged_events()
+            result = replays.parse(Path(__file__))
+            self.assertEqual(len(result['warnings']), 2)
+            self.assertEqual(result['players'][0]['talents'], ['Talent'])
+            self.assertFalse(result['players'][0]['isOwner'])

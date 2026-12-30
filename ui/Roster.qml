@@ -49,7 +49,21 @@ ColumnLayout {
                 ColumnLayout {
                     Layout.fillWidth:true;spacing:1
                     // 大量不同昵称会触发距离场字形上传，阻塞渲染线程。静态标题保留默认抗锯齿。
-                    Text {renderType:Text.NativeRendering;Layout.fillWidth:true;elide:Text.ElideRight;textFormat:Text.PlainText;text:entry.modelData.name;color:"white";font.pixelSize:15;font.bold:true}
+                    RowLayout {
+                        Layout.fillWidth:true;spacing:5
+                        Rectangle {
+                            visible:!!entry.modelData.isOwner
+                            implicitWidth:ownerLabel.implicitWidth+8;implicitHeight:17;radius:3
+                            color:"#183d39";border.color:"#40866c"
+                            Text {
+                                id:ownerLabel
+                                anchors.centerIn:parent
+                                text:qsTranslate("ZPlayer","创建者")
+                                color:"#87efbc";font.pixelSize:11
+                            }
+                        }
+                        Text {renderType:Text.NativeRendering;Layout.fillWidth:true;elide:Text.ElideRight;textFormat:Text.PlainText;text:entry.modelData.name;color:"white";font.pixelSize:15;font.bold:true}
+                    }
                     Item {
                         Layout.fillWidth:true;implicitHeight:heroName.implicitHeight;clip:true
                         Text {

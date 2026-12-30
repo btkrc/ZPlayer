@@ -50,7 +50,7 @@ class Runtime(unittest.TestCase):
         self.enterContext(patch.object(integrity,'status',side_effect=AssertionError('读取原始数据库')))
         self.enterContext(patch.object(casc,'SHARED',self.base/'cache'))
         versions=casc.inventory(games)
-        self.assertEqual(len(versions),31)
+        self.assertEqual(set(versions),set(casc.native_state()['versions']))
         self.assertTrue(all(v['installed'] and v['canLaunch'] and v['state']=='待播放验证' for v in versions.values()))
         token=versions['65006']['instance']
         database.set_verified('65006',token,True)
@@ -59,7 +59,8 @@ class Runtime(unittest.TestCase):
         self.assertFalse(casc.inventory(games)['65006']['ready'])
         # 从空缓存开始，逐一核对所有真实录像的依赖。
         for g in games:self.assertFalse(casc.maps(g,True))
-        self.assertEqual(len(list(casc.SHARED.rglob('*.s2ma'))),191)
+        self.assertEqual({p.stem for p in casc.SHARED.rglob('*.s2ma')},
+                         {h[16:] for g in games for h in g['handles']})
         replay=Path(next(g['path'] for g in games if str(g['build'])=='65006'))
         scratch=self.base/'variables.txt'
         for info in casc.NATIVE.glob('*.info'):

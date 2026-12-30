@@ -1,5 +1,4 @@
 import argparse
-import importlib
 import json
 import sys
 from pathlib import Path
@@ -7,14 +6,11 @@ from pathlib import Path
 base = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(base / ".deps"))
 import mpyq
-import heroprotocol
-
-# 直接加载协议模块，兼容已移除 imp 的 Python 3.12。
-sys.path.insert(0, str(Path(heroprotocol.__file__).parent / "versions"))
-import protocol77692 as protocol
+sys.path.insert(0, str(base / "src"))
+from zplayer.replays import protocol77692 as protocol, protocols
 
 
-def scan(path, details):
+def scan(path, details, *, offline=False):
     with path.open("rb") as stream:
         if stream.read(4) != b"MPQ\x1b":
             raise ValueError("缺少 MPQ 用户头")
@@ -34,7 +30,7 @@ def scan(path, details):
             try:
                 stream.seek(0)
                 archive = mpyq.MPQArchive(stream, listfile=False)
-                mod = importlib.import_module("protocol%d" % row["base"])
+                mod = protocols.resolve(row["base"],prepared=True) if offline else protocols.resolve(row["base"])
                 d = mod.decode_replay_details(archive.read_file("replay.details"))
                 row.update(title=d["m_title"].decode(), map=d.get("m_mapFileName",b"").decode(),
                            handles=[b.hex() for b in d.get("m_cacheHandles") or []],

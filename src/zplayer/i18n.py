@@ -43,6 +43,7 @@ class Language:
 
 # 子进程发送的消息仍使用原始中文，只有显示层解析带参数的消息。
 _TEMPLATES = (
+    '卸载版本 %1，预计释放 %2 GiB。保留共享资源、原始资源库和录像。重新组装需要原始资源库及临时空间。',
     '正在解析  %1 / %2', '版本 %1 需传输约 %2 GiB，失败重试可能增加流量。下载后可增量组装。',
     '已提交共享客户端任务 %1', '本地地图库缺少 %1', '校验并写入 %1 / %2',
     '后台任务失败，请查看 runtime/jobs/%1.log', '任务未完成，已保留进度。详情见 %1',
@@ -65,6 +66,8 @@ _PATTERNS = [(re.compile(re.sub(r'%\d', '(.+?)', re.escape(s))), s) for s in _TE
 
 
 def localized(text, language):
+    if text and text.startswith('ProtocolError '):
+        text = text.removeprefix('ProtocolError ')
     if language != 'en' or not text:
         return text
     translate = QCoreApplication.translate

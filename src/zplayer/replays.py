@@ -1,6 +1,5 @@
 """按录像的基础版本选择协议。只解码必要的元数据和追踪事件。"""
 import sys
-import importlib
 import re
 from pathlib import Path
 from datetime import datetime, timezone
@@ -11,8 +10,8 @@ sys.path.insert(0,str(ROOT/'.deps'))
 import mpyq
 import heroprotocol
 from heroprotocol.decoders import BitPackedBuffer, TruncatedError
-sys.path.insert(0,str(Path(heroprotocol.__file__).parent/'versions'))
-import protocol77692
+from . import protocols
+protocol77692=protocols.resolve(77692)
 
 MODES={50001:'快速比赛',50021:'对抗电脑',50031:'乱斗',50041:'试用',50051:'非排名征召',50061:'英雄联赛',50071:'团队联赛',50091:'风暴联赛',50101:'无限乱斗'}
 REGIONS={1:'美服',2:'欧服',3:'韩服',5:'国服'}
@@ -68,10 +67,7 @@ def _party_key(record, shift, build, cooperative):
     return None
 
 
-def account_levels(lobby, build, major, cooperative=False):
-    """按区服、子服和账号 ID 索引大厅记录，提取账号等级及可选的预组队键。"""
-    if build < (51978 if major == 2 else 52860):
-        return {}
+def _lobby_records(lobby, build):
     records = []
     # 首位玩家与后续玩家的位偏移不同，后续记录还可能多出加成位。
     for shift in (2, 6 if build >= 69947 else 5):
@@ -93,6 +89,55 @@ def account_levels(lobby, build, major, cooperative=False):
                 toon = field(pos, 1), field(pos+5, 4), field(pos+9, 8)
                 records.append((pos, toon, shift))
     records.sort()
+    return records
+
+
+def _replay_owner(lobby, records, seed, players):
+    """从大厅 ID 精确关联到 details 玩家，观战者及不完整或冲突的记录不标记。"""
+    if not records or seed is None:
+        return None
+    # 以首条双 Toon 记录为锚点。向前依次是槽位(5)、玩家大厅 ID(32)、
+    # 人数(5)、创建者大厅 ID(32)、随机种子(32)。种子须与独立的 initData 相符。
+    pos, _, shift = records[0]
+    if shift != 2 or pos < 13:
+        return None
+    header = BitPackedBuffer(lobby[pos-13:pos])
+    if header.read_bits(32) != seed:
+        return None
+    owner_id = header.read_bits(32)
+    if header.read_bits(5) != len(records):
+        return None
+    by_id, slots, accounts = {}, set(), set()
+    for pos, toon, shift in records:
+        offset = pos * 8 + shift - 37
+        buf = BitPackedBuffer(lobby[offset // 8:pos+1])
+        buf.read_bits(offset % 8)
+        lobby_id, slot = buf.read_bits(32), buf.read_bits(5)
+        if lobby_id in by_id or slot in slots or toon in accounts:
+            return None
+        by_id[lobby_id] = (slot, toon)
+        slots.add(slot)
+        accounts.add(toon)
+    if owner_id not in by_id:
+        return None
+    slot, account = by_id[owner_id]
+    matches = [p for p in players if p.get('m_workingSetSlotId') == slot]
+    if len(matches) != 1 or not account[2]:
+        return None
+    player = matches[0]
+    t = player['m_toon']
+    if (player.get('m_control') == 2 and player.get('m_observe') == 0 and t.get('m_programId') == b'Hero'
+            and (t['m_region'], t['m_realm'], t['m_id']) == account):
+        return player
+    return None
+
+
+def account_levels(lobby, build, major, cooperative=False, *, records=None):
+    """按区服、子服和账号 ID 索引大厅记录，提取账号等级及可选的预组队键。"""
+    if build < (51978 if major == 2 else 52860):
+        return {}
+    if records is None:
+        records = _lobby_records(lobby, build)
     result = {}
     for index, (pos, toon, shift) in enumerate(records):
         # 下一条记录的角色信息前有四字节标识。等级紧随对齐后的 BattleTag。
@@ -151,11 +196,11 @@ HERO_FORMS = {'DVaPilot':'DVa', 'DVaMech':'DVa', 'LostVikingsController':'LostVi
               'DeathwingWorldBreaker':'Deathwing'}
 
 
-def parse(path):
+def parse(path, *, prepared=False):
     """读取大厅和追踪数据，保留缺失可选数据时仍可显示的阵容。"""
     with path.open('rb') as f:
         r=read_header(f)
-        p=importlib.import_module('protocol%d'%r['base'])
+        p=protocols.resolve(r['base'],prepared=True) if prepared else protocols.resolve(r['base'])
         f.seek(0)
         a=mpyq.MPQArchive(f,listfile=False)
         d=p.decode_replay_details(a.read_file('replay.details'))
@@ -165,15 +210,31 @@ def parse(path):
             players=[],warnings=[],mode='未知',region='未知')
         slots={}
         mode=None
+        seed=None
         try:
             init=p.decode_replay_initdata(a.read_file('replay.initData'))['m_syncLobbyState']
             opts=init['m_gameDescription']['m_gameOptions']
             mode=opts.get('m_ammId')
+            seed=init['m_lobbyState'].get('m_randomSeed')
             r['mode']=MODES.get(mode,'模式 '+str(mode) if mode else '未知')
             slots={s['m_workingSetSlotId']:s for s in init['m_lobbyState']['m_slots'] if s.get('m_workingSetSlotId') is not None}
         except Exception as e:r['warnings'].append('大厅信息不可用 '+str(e))
-        lobby=a.read_file('replay.server.battlelobby') or b''
-        levels=account_levels(lobby,r['base'],int(r['version'].split('.')[0]),mode==50021)
+        if mode is None and seed is not None:
+            # 自定义比赛没有匹配队列编号，只有全局游戏模式明确为 Priv 才采用。
+            try:
+                attrs=p.decode_replay_attributes_events(a.read_file('replay.attributes.events') or b'')
+                values=attrs.get('scopes',{}).get(16,{}).get(3009,[])
+                if [v['value'] for v in values]==[b'Priv']:
+                    r['mode']='自定义比赛'
+            except Exception as e:r['warnings'].append('大厅信息不可用 '+str(e))
+        try:
+            lobby=a.read_file('replay.server.battlelobby') or b''
+        except Exception as e:
+            lobby=b''
+            r['warnings'].append('大厅信息不可用 '+str(e))
+        records=_lobby_records(lobby,r['base'])
+        owner=_replay_owner(lobby,records,seed,d['m_playerList'])
+        levels=account_levels(lobby,r['base'],int(r['version'].split('.')[0]),mode==50021,records=records)
         party_keys=[]
         for j,pl in enumerate(d['m_playerList']):
             if pl.get('m_observe'):continue
@@ -186,7 +247,7 @@ def parse(path):
             party_keys.append(record.party if record and pl.get('m_control')==2 else None)
             tags=set(re.findall(re.escape(pl['m_name'])+rb'#[0-9]{4,10}(?![0-9])',lobby)) if name else set()
             r['players'].append(dict(name=name,account=account,tag=text(next(iter(tags))) if len(tags)==1 else '',
-                accountLevel=account_level(lobby,levels,pl),
+                accountLevel=account_level(lobby,levels,pl),isOwner=pl is owner,
                 hero=text(pl.get('m_hero')),code=text(slots.get(slot,{}).get('m_hero')),side=pl['m_teamId'],
                 won=pl['m_result']==1,slot=slot,k=None,d=None,a=None,talents=[]))
         _mark_parties(r['players'],party_keys)
@@ -208,15 +269,15 @@ def parse(path):
                         source.setdefault(fields[b'PlayerID'],HERO_FORMS.get(code,code))
                 if event['_event'].endswith('SScoreResultEvent'):
                     stats.update({x['m_name']:x['m_values'] for x in event['m_instanceList']})
-            for player in r['players']:
-                n=player['slot']
-                if n is None:continue
+        except Exception as e:r['warnings'].append('追踪数据不完整 '+str(e))
+        for player in r['players']:
+            # 尾部事件损坏时仍保留此前完整解码的天赋与比分。
+            n=player['slot']
+            if n is not None:
                 player['talents']=skills.get(n+1,[])
                 for k,field in zip('kda',(b'SoloKill',b'Deaths',b'Assists')):
                     values=stats.get(field,[])
-                    if n<len(values) and values[n]:player[k]=values[n][-1]['m_value']
-        except Exception as e:r['warnings'].append('追踪数据不完整 '+str(e))
-        for player in r['players']:
+                    if 0<=n<len(values) and values[n]:player[k]=values[n][-1]['m_value']
             # 乱斗大厅的预选英雄可能与出生英雄完全不同，不能用作兜底。
             pid=setup.get(player['slot'])
             code=spawned.get(pid) or final.get(pid)

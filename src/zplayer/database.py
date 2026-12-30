@@ -4,11 +4,11 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 import sqlite3
 from pathlib import Path
 from contextlib import closing
-from .replays import parse,ROOT
+from .replays import parse,ROOT,read_header,protocols
 
 DATA=ROOT/'runtime'
 DB=DATA/'zplayer.sqlite'
-SCHEMA=4
+SCHEMA=5
 
 def connect():
     DATA.mkdir(exist_ok=True)
@@ -119,12 +119,34 @@ def save(path,field,value):
 
 def _parse_file(path):
     try:
-        return json.dumps(parse(path),ensure_ascii=False),''
+        return json.dumps(parse(path,prepared=True),ensure_ascii=False),''
     except Exception as exc:
         return '{}',f'{type(exc).__name__} {str(exc)[:180]}'
 
 
 def _parse_batch(paths):
+    # 在线请求集中在扫描线程，每个缺失的基础版本每轮只尝试一次。
+    # 先读短头，不向外发送路径、录像或账号信息。
+    checked={}
+    ready=[]
+    for path in paths:
+        try:
+            with path.open('rb') as stream:
+                build=read_header(stream)['base']
+            if build not in checked:
+                try:
+                    protocols.resolve(build)
+                    checked[build]=''
+                except protocols.ProtocolError as exc:
+                    checked[build]=str(exc)
+            if checked[build]:
+                yield path,('{}','ProtocolError '+checked[build])
+                continue
+        except Exception as exc:
+            yield path,('{}',f'{type(exc).__name__} {str(exc)[:180]}')
+            continue
+        ready.append(path)
+    paths=ready
     # 小批量避免 Windows 创建解释器的开销。工作进程只读录像，SQLite 由扫描线程写入。
     remaining=dict.fromkeys(paths)
     workers=min(6,max(1,(os.cpu_count() or 1)-1),len(paths))
@@ -144,7 +166,7 @@ def _parse_batch(paths):
         yield p,_parse_file(p)
 
 
-def index(folder,progress=lambda *_:None):
+def index(folder,progress=lambda *_:None,retry_protocols=True):
     folder=Path(folder).resolve()
     if not folder.is_dir():raise ValueError('找不到录像目录')
     paths=sorted(p for p in folder.rglob('*') if p.suffix.lower()=='.stormreplay' and p.is_file())
@@ -152,6 +174,11 @@ def index(folder,progress=lambda *_:None):
         db.execute("insert or replace into settings values('folder',?)",(str(folder),))
         db.commit()
         stamps=dict(db.execute('select path,stamp from games'))
+        if retry_protocols:
+            # 旧缓存也可能保存着缺协议的异常，不能靠文件时间戳永久跳过。
+            for (path,) in db.execute("""select path from games where error like 'ProtocolError %'
+                    or error like 'ModuleNotFoundError %protocol%'"""):
+                stamps.pop(path,None)
         pending={}
         available=[]
         for p in paths:

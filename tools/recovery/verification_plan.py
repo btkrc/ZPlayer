@@ -8,6 +8,57 @@ from download import lib,save
 reports=home/'runtime/reports'
 plan=reports/'verification.bin'
 fmt=struct.Struct('>16sQ16sI16sQB')
+
+def append_bit(versions):
+    """只在已有最高位之后分配，禁止因版本排序变化而重排历史位图。"""
+    bits=[v['bit'] for v in versions.values()]
+    check(len(set(bits))==len(bits) and all(b>0 and not b&(b-1) for b in bits),'历史版本位图无效')
+    bit=1<<max(bits,default=0).bit_length()
+    check(bit<1<<63,'版本位图超出范围')
+    return bit
+
+
+def records(directory,meta):
+    """流式合并只读引用层，不生成或改写全量计划。每层都必须匹配父摘要和分配位。"""
+    raw=(directory/'verification.bin').read_bytes()
+    check(hashlib.sha256(raw).hexdigest()==meta['sha256'],'对象清单摘要不符')
+    if 'layers' not in meta:
+        yield from fmt.iter_unpack(raw)
+        return
+    base=(directory/'base.json').read_bytes()
+    parent=hashlib.sha256(base).hexdigest()
+    initial=json.loads(base)
+    check(initial['sha256']==meta['sha256'],'基础计划不一致')
+    versions=initial['versions'].copy()
+    refs={}
+    additions=[]
+    for digest in meta['layers']:
+        check(len(digest)==64 and all(ch in '0123456789abcdef' for ch in digest),'增量摘要无效')
+        segment=directory/digest
+        data=(segment/'meta.json').read_bytes()
+        info=json.loads(data)
+        b=info['build']
+        bit=append_bit(versions)
+        check(hashlib.sha256(data).hexdigest()==digest and info['parent']==parent and
+              b not in versions and info['spec']['bit']==bit,'增量引用链不一致')
+        versions[b]=info['spec']
+        parent=digest
+        keys=(segment/'refs.bin').read_bytes()
+        extra=(segment/'added.bin').read_bytes()
+        check(hashlib.sha256(keys).hexdigest()==info['refs.bin'] and len(keys)==16*versions[b]['planned']
+              and hashlib.sha256(extra).hexdigest()==info['added.bin'],'增量引用摘要不一致')
+        for k, in struct.iter_unpack('16s',keys):
+            check(not refs.get(k,0)&bit,'版本内重复对象')
+            refs[k]=refs.get(k,0)|bit
+        additions.append(extra)
+    check(versions==meta['versions'],'增量版本表不符')
+    for segment in [raw,*additions]:
+        for c,m,*row in fmt.iter_unpack(segment):
+            mask=refs.pop(c,0)
+            if segment is not raw:check(mask&m,'增量对象无引用')
+            yield c,m|mask,*row
+    check(not refs,'引用了未登记对象')
+
 def read(path):
     return json.loads(path.read_text('utf-8-sig'))
 

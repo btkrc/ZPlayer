@@ -48,7 +48,7 @@ def replay(path,launch,job=None):
     blob=path.read_bytes()
     copy=lab/'replays'/(hashlib.sha256(blob).hexdigest()+'.StormReplay')
     put(copy,blob)
-    game=scan(copy,True)
+    game=scan(copy,True,offline=True)
     check(game['root']==header['root'] and game['build']==header['build'],'录像发生变化')
     missing=maps(game)
     print('首启版本',b,game['title'],header['duration'],'秒，地图依赖',len(game['handles']),'待补入缓存',len(missing),flush=True)

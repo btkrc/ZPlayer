@@ -42,17 +42,34 @@ def inspect(build):
             return p
     raise ValueError('缺少天空殿录像副本')
 
-def audit(folder=data, builds=sources, *, reports=reports):
+def audit(folder=data, builds=sources, *, reports=reports, shared_host=False):
     meta = json.loads((reports/'verification-plan.json').read_bytes())
-    raw = (reports/'verification.bin').read_bytes()
-    check(hashlib.sha256(raw).hexdigest()==meta['sha256'],'计划不一致')
+    from verification_plan import records
     mask = sum(meta['versions'][b]['bit'] for b in builds)
-    expected = {e[:9]:n+30 for c,m,e,n,*_ in struct.iter_unpack('>16sQ16sI16sQB',raw) if m&mask}
-    del raw
+    expected = {e[:9]:n+30 for c,m,e,n,*_ in records(reports,meta) if m&mask}
     for prefix,length in [('511d2714f652eaa2a8',53886),('7e39145277ae9f3412',91958290),
                           ('3ccfe04945599417f3',23682424),('e91681210224b33990',22851671),('c0506d173d5de838ec',144172838)]:
-        if '77692' in builds or prefix in ('511d2714f652eaa2a8','7e39145277ae9f3412'):
+        if shared_host or '77692' in builds or prefix in ('511d2714f652eaa2a8','7e39145277ae9f3412'):
             expected[bytes.fromhex(prefix)]=length+30
+    # 追加版的宿主清单随配置快照一起保留。用对应的官方配置验证键及编码长度。
+    if shared_host and meta.get('layers'):
+        from verification_plan import config
+        from zplayer.launch_profile import build_info
+        root = folder.parents[2]
+        for layer in meta['layers']:
+            segment = reports/layer
+            item = json.loads((segment/'meta.json').read_bytes())
+            if not (root/(item['build']+'.info')).is_file():
+                continue
+            _,key = build_info(root,item['build'])
+            cfg = config(root/'client/HeroesData/config'/key[:2]/key[2:4]/key,key)
+            if cfg['encoding'][1]=='7e39145277ae9f3412e0631de6b7c532':
+                continue
+            original = config(segment/item['buildConfig'],item['buildConfig'])
+            for name in ('encoding','install'):
+                check(cfg[name]==original[name],'清单与登记版本不符')
+                ek = bytes.fromhex(original[name][1])[:9]
+                expected[ek] = int(original[name+'-size'][1])+30
     offsets = {}
     for f in folder.glob('*.idx'):
         buf = f.read_bytes()

@@ -108,14 +108,15 @@ class Manager(QObject):
                 else:self.status.emit(info.get('phase','后台任务结束'))
                 self.scan(True)
 
-    def start_client(self,b,op,path=None):
+    def start_client(self,b,op,path=None,confirmation=None):
         b=client_job.validate(b)
         if op=='play':playback.ensure_idle()
         if self.workers or any(r['running'] for r in client_job.snapshots().values()):
             raise ValueError(playback.BUSY if op=='play' else '请等待当前客户端任务结束')
         client_job.JOBS.mkdir(exist_ok=True,parents=True)
         args=[sys.executable,'-B','-X','utf8','-u',str(playback.TOOLS/'client.py'),op,b]
-        if path:args+=['--replay',path]
+        if path:args+=['--folder' if op=='register' else '--replay',path]
+        if confirmation:args+=['--confirmation',confirmation]
         with (client_job.JOBS/(b+'.log')).open('ab') as log:
             self.workers[b]=subprocess.Popen(args,cwd=db.ROOT,stdin=subprocess.DEVNULL,
                 stdout=log,stderr=subprocess.STDOUT,creationflags=subprocess.CREATE_NO_WINDOW|subprocess.CREATE_NEW_PROCESS_GROUP)
@@ -150,7 +151,7 @@ class Manager(QObject):
 
     def refresh(self,force):
         try:
-            games,n=db.index(self.folder,self.parsing.emit)
+            games,n=db.index(self.folder,self.parsing.emit,retry_protocols=force)
             current=casc.snapshot()
             marks=casc.migrate_marks(db.verified_clients())
             stamp=(current,marks)
@@ -254,6 +255,26 @@ class Manager(QObject):
 
     @Slot(str,str)
     def restore(self,b,op):
+        if op=='register':
+            folder=self.folder
+            self.submit(lambda:self.start_client(b,op,folder))
+            return
+        if op=='estimate':
+            def preview():
+                build=client_job.validate(b)
+                playback.ensure_idle()
+                proc=subprocess.run([sys.executable,'-B','-X','utf8',str(playback.TOOLS/'client.py'),'estimate',build],
+                                    cwd=db.ROOT,capture_output=True,encoding='utf8',creationflags=subprocess.CREATE_NO_WINDOW)
+                if proc.returncode:raise ValueError('无法核对共享存储，请确认客户端空闲且索引完整')
+                token,size=proc.stdout.split()
+                self.pending['uninstall',build]=token
+                self.confirm.emit('卸载版本',f'卸载版本 {build}，预计释放 {int(size)/2**30:.2f} GiB。保留共享资源、原始资源库和录像。重新组装需要原始资源库及临时空间。','uninstall',build)
+            self.submit(preview)
+            return
+        if op=='uninstall':
+            token=self.pending.pop(('uninstall',b),None)
+            if token:self.submit(lambda:self.start_client(b,op,confirmation=token))
+            return
         if op=='assemble':
             self.submit(lambda:self.start_client(b,op))
             return

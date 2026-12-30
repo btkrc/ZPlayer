@@ -76,6 +76,13 @@ class LobbyScan(unittest.TestCase):
         self.assertEqual(win.property('countGames'), 184)
         self.assertEqual(win.property('countVersions'), 31)
         current = win.property('current')
+        def visible_labels(item, label):
+            if not item.isVisible():
+                return 0
+            return int(item.property('text') == label) + sum(visible_labels(c, label) for c in item.childItems())
+
+        self.assertEqual(sum(p['isOwner'] for p in current['players']), 1)
+        self.assertEqual(visible_labels(win.contentItem(), 'Creator'), 1)
         player = current['players'][0]
         win.setProperty('player', player)
         details = win.findChild(QObject, 'playerDetails')
@@ -88,6 +95,7 @@ class LobbyScan(unittest.TestCase):
             toggle.click()
             app.processEvents()
             self.assertEqual(title.property('text'), current['titleZh'])
+            self.assertEqual(visible_labels(win.contentItem(), '创建者'), 1)
             self.assertEqual(win.property('current'), current)
             self.assertIn(player['heroZh'], details.property('title'))
             self.assertIn(player['name'], details.property('title'))

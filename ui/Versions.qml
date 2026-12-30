@@ -78,7 +78,9 @@ RowLayout {
             RowLayout {
                 Layout.fillWidth:true
                 ActionBox {text:qsTranslate("ZPlayer","查看关联录像");Layout.fillWidth:true;enabled:!!ver.build;onClicked:host.filterVersion(ver.build)}
-                ActionBox {text:qsTranslate("ZPlayer","核算增量并复核");visible:!ver.native;Layout.fillWidth:true;enabled:!!ver.build&&!host.busy&&!host.unionBusy&&!host.activeJob
+                ActionBox {text:qsTranslate("ZPlayer","登记本地增量");visible:!!ver.canRegister;Layout.fillWidth:true;enabled:visible&&!host.busy&&!host.unionBusy&&!host.activeJob
+                    onClicked:host.ask(text,qsTranslate("ZPlayer","校验并登记本地资源，只从暴雪下载缺少的地图依赖。"),"register",ver.build)}
+                ActionBox {text:qsTranslate("ZPlayer","核算增量并复核");visible:!ver.native&&!ver.canRegister;Layout.fillWidth:true;enabled:!!ver.build&&!host.busy&&!host.unionBusy&&!host.activeJob
                     onClicked:backend.restore(ver.build,"check")}
             }
             RowLayout {
@@ -93,6 +95,14 @@ RowLayout {
                     ToolTip.visible:hovered
                     ToolTip.text:qsTranslate("ZPlayer","仅确认当前版本客户端能播放，不代表已观看该版本的每份录像。重新组装后需重新确认。")
                     onClicked:backend.verifyClient(ver.build,ver.instance,!ver.ready)
+                }
+                ActionBox {
+                    objectName:"uninstallClientButton"
+                    visible:!!ver.installed && !!ver.native
+                    text:qsTranslate("ZPlayer","卸载版本")
+                    enabled:visible&&!host.busy&&!host.unionBusy&&!host.activeJob
+                    Layout.fillWidth:true
+                    onClicked:backend.restore(ver.build,"estimate")
                 }
                 ActionBox {
                     objectName:"assembleClientButton"

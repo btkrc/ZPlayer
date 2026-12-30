@@ -44,19 +44,18 @@ def validate(old):
     files.pop('shmem',None)
     check(files==old['files'],'索引、分卷或临时锁与基准不一致')
     check({f.name for f in (client/'Versions').glob('Base*')}=={'Base'+b for b in old['versions']},'引擎目录与记录不符')
-    check(active.read_bytes()==(lab/(max(old['versions'],key=int)+'.info')).read_bytes(),'当前配置与首启版本不符')
+    check(active.read_bytes()==(lab/(max(old['versions'],key=int,default='77692')+'.info')).read_bytes(),'当前配置与首启版本不符')
 
 
 def union(builds,old):
     plan=load(reports/'verification-plan.json')
     versions=plan['versions']
-    raw=(reports/'verification.bin').read_bytes()
-    check(hashlib.sha256(raw).hexdigest()==plan['sha256'],'对象清单摘要不符')
+    from verification_plan import records
     prior=sum(versions[b]['bit'] for b in old['versions'])
     wanted=sum(versions[b]['bit'] for b in builds)
     additions={}
     counts={}
-    for c,m,e,n,*_ in struct.iter_unpack('>16sQ16sI16sQB',raw):
+    for c,m,e,n,*_ in records(reports,plan):
         mask=m & wanted
         if mask:
             counts[mask]=counts.get(mask,0)+1
@@ -67,6 +66,13 @@ def union(builds,old):
         needed=sum(n for mask,n in counts.items() if mask & v['bit'])
         check(needed==v['planned'],'计划对象数量不符 '+b)
         report=load(home/f'library/{b}-integrity.json')
+        if b=='77692':
+            # 初版下载报告没有引擎字段，须另核对当前对象账本中的引擎证据。
+            from zplayer.integrity import status
+            records,dirty=status()
+            check(report['complete'] and report['verified']==needed and report['root']==v['root']
+                  and b not in dirty and records[b]['engineState']=='valid','基准版本证据不全')
+            report=records[b]
         check(report['complete'] and report['verified']==needed and report['root']==v['root'] and report['engine']==v['engine'],'版本校验报告不完整 '+b)
     return {b:versions[b] for b in builds},additions
 
@@ -97,6 +103,14 @@ if($f.VersionInfo.FileVersion -ne $env:ZPLAYER_VERSION){exit 3}
 
 
 def configure(stage,build,v,version):
+    # 卸载保留小型配置快照，重装沿用原配置键，避免破坏既有 profile。
+    if (lab/(build+'.info')).is_file():
+        from zplayer.launch_profile import build_info
+        raw,key=build_info(lab,build)
+        cfg=Path('client/HeroesData/config')/key[:2]/key[2:4]/key
+        put(stage/cfg,(lab/cfg).read_bytes())
+        put(stage/(build+'.info'),raw)
+        return
     info=(lab/'77692.info').read_bytes()
     key=info.decode().splitlines()[1].split('|')[2]
     cfg=(client/'HeroesData/config'/key[:2]/key[2:4]/key).read_bytes()
@@ -203,6 +217,10 @@ def move(src,dst):
 def restore(job):
     # 按清单逆序撤回，已移动的文件保留在事务目录中，可重复执行。
     ensure_idle()
+    if (job/'uninstall.json').exists():
+        from native_uninstall import rollback
+        rollback(job)
+        return
     stage=job/'new'
     for rel in reversed(load(job/'moves.json')):
         check(not Path(rel).is_absolute() and '..' not in Path(rel).parts,'事务相对路径无效')
@@ -261,7 +279,12 @@ def publish(job,progress=None):
         config=Path('client/HeroesData/config')/key[:2]/key[2:4]/key
         raw=(stage/config).read_bytes()
         check(md(raw)==key and ('root = '+plan[item]['root']) in raw.decode().splitlines(),'配置校验错误')
-        moves.extend([config.as_posix(),item+'.info',f'client/Versions/Base{item}'])
+        for rel in (config.as_posix(),item+'.info'):
+            if (lab/rel).exists():
+                check((lab/rel).read_bytes()==(stage/rel).read_bytes(),'保留配置与暂存不一致')
+            else:
+                moves.append(rel)
+        moves.append(f'client/Versions/Base{item}')
     for rel in moves:
         check(not (lab/rel).exists(),'禁止覆盖已有资源 '+rel)
     moves.extend([p.relative_to(stage).as_posix() for p in sorted(folder.glob('*.idx'))])
@@ -282,7 +305,7 @@ def publish(job,progress=None):
                 move(dest,job/'old'/rel)
             move(stage/rel,dest)
         validate(state())
-        check(audit(data,versions)==r['records'],'联合索引核对失败')
+        check(audit(data,versions,reports=reports,shared_host=True)==r['records'],'联合索引核对失败')
         write(job/'published.json',r)
     except BaseException:
         restore(job)
@@ -298,6 +321,7 @@ def run(args):
         else:
             validate(state())
             job=job_path(state()['generation'])
+            check(not (job/'uninstall.json').exists(),'卸载已提交，请通过重新组装恢复')
             write(pending,job.name)
         restore(job)
         return

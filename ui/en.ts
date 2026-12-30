@@ -3,6 +3,98 @@
   <context>
     <name>ZPlayer</name>
     <message>
+      <source>登记本地增量</source>
+      <translation>Import local resources</translation>
+    </message>
+    <message>
+      <source>校验并登记本地资源，只从暴雪下载缺少的地图依赖。</source>
+      <translation>Verify and register local resources. Only missing map dependencies will be downloaded from Blizzard.</translation>
+    </message>
+    <message>
+      <source>核对地图依赖</source>
+      <translation>Checking map dependencies</translation>
+    </message>
+    <message>
+      <source>校验本地增量</source>
+      <translation>Verifying local resources</translation>
+    </message>
+    <message>
+      <source>核对联合索引</source>
+      <translation>Checking the shared index</translation>
+    </message>
+    <message>
+      <source>备份并登记引用</source>
+      <translation>Backing up and registering references</translation>
+    </message>
+    <message>
+      <source>发布版本清单</source>
+      <translation>Publishing version manifests</translation>
+    </message>
+    <message>
+      <source>创建者</source>
+      <translation>Creator</translation>
+    </message>
+    <message>
+      <source>自定义比赛</source>
+      <translation>Custom Game</translation>
+    </message>
+    <message>
+      <source>卸载版本</source>
+      <translation>Uninstall version</translation>
+    </message>
+    <message>
+      <source>卸载版本 %1，预计释放 %2 GiB。保留共享资源、原始资源库和录像。重新组装需要原始资源库及临时空间。</source>
+      <translation>Uninstall build %1 and free approximately %2 GiB? Shared resources, source files and replays will be kept. Reassembly requires the original resource library and temporary space.</translation>
+    </message>
+    <message>
+      <source>无法核对共享存储，请确认客户端空闲且索引完整</source>
+      <translation>Cannot verify shared storage. Close the game and check the indexes.</translation>
+    </message>
+    <message>
+      <source>客户端状态已改变</source>
+      <translation>Client state changed. Request a new estimate.</translation>
+    </message>
+    <message>
+      <source>压实共享分卷</source>
+      <translation>Compacting shared archives</translation>
+    </message>
+    <message>
+      <source>核对剩余版本</source>
+      <translation>Checking remaining builds</translation>
+    </message>
+    <message>
+      <source>核对共享索引</source>
+      <translation>Checking shared indexes</translation>
+    </message>
+    <message>
+      <source>卸载完成</source>
+      <translation>Uninstalled</translation>
+    </message>
+    <message>
+      <source>临时磁盘空间不足</source>
+      <translation>Insufficient temporary disk space</translation>
+    </message>
+    <message>
+      <source>无法写入协议缓存，请检查磁盘空间和目录权限后重新扫描</source>
+      <translation>Cannot write the protocol cache. Check disk space and folder permissions, then rescan.</translation>
+    </message>
+    <message>
+      <source>官方暂未提供对应录像协议，请稍后重新扫描</source>
+      <translation>The official replay protocol is not available yet. Rescan later.</translation>
+    </message>
+    <message>
+      <source>官方协议服务暂不可用，请稍后重新扫描</source>
+      <translation>The official protocol service is unavailable or rate limited. Rescan later.</translation>
+    </message>
+    <message>
+      <source>无法获取录像协议，请联网后重新扫描</source>
+      <translation>Could not download the replay protocol. Connect to the internet and rescan.</translation>
+    </message>
+    <message>
+      <source>协议校验失败或格式不兼容，请检查更新</source>
+      <translation>Protocol verification failed or the format is incompatible. Check for updates.</translation>
+    </message>
+    <message>
       <source>同色竖线表示预组队</source>
       <translation>Matching bars indicate a premade party</translation>
     </message>

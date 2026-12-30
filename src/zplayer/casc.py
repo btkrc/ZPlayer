@@ -58,12 +58,12 @@ def file_hash(path,stamp,algorithm):
 def native_size(index):
     from .integrity import signature
     files=index.get('files') or load(NATIVE/'baseline.json')
-    if not index.get('versions') or not files or (NATIVE/'pending.json').exists():
+    if 'versions' not in index or not files or (NATIVE/'pending.json').exists():
         raise ValueError('共享客户端未就绪')
     directory=CLIENT/'HeroesData/data'
     if set(files)!={p.name for p in directory.iterdir() if p.is_file() and p.name!='shmem'}:
         raise ValueError('分卷或索引集合不符')
-    leader=max(index['versions'],key=int)
+    leader=max(index['versions'],key=int,default='77692')
     if (CLIENT/'.build.info').read_bytes()!=(NATIVE/(leader+'.info')).read_bytes():
         raise ValueError('首启配置异常')
     switch=CLIENT/'Support64/HeroesSwitcher_x64.exe'
@@ -188,7 +188,7 @@ def inventory(games,current=None,marks=None):
                 integrity='归档基准及索引通过' if installed else '检查失败',
                 engine='引擎哈希通过' if installed else '客户端检查失败')
             continue
-        engine=engines.get(b,{}).get('ckey')
+        engine=plan.get(b,{}).get('engine') or engines.get(b,{}).get('ckey')
         record=records.get(b,{})
         flags=dirty.get(b,[])
         root=g.get('root')
@@ -205,7 +205,9 @@ def inventory(games,current=None,marks=None):
         integrity='待校验' if flags or not total else f"{record['verified']:,} / {total:,}"
         engineState=record.get('engineState') if record.get('engine')==engine and 'engine' not in flags else None
         engineText={'valid':'引擎哈希通过','corrupt':'引擎损坏','missing':'缺少引擎'}.get(engineState,'引擎待校验')
+        candidate=load(DATA/'registry-lab'/f'{b}-download-integrity.json') if b not in plan and b.isdigit() else {}
         result[b]=dict(build=b,version=g['version'],count=1,state=state,ready=state=='可播放',
+            canRegister=bool(root and candidate.get('root')==root and candidate.get('version')==g['version']),
             canLaunch=state in ('可播放','待播放验证','待组装'),managed=False,
             instance='',installed=False,native=False,
             locale='组装时配置中文',disk='未组装',
