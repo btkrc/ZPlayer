@@ -18,6 +18,10 @@ ZPlayer reads the build number from the replay and launches the matching origina
 
 ![ZPlayer’s build manager and shared CASC storage](images/zplayer-versions.webp)
 
+## Known Issues
+
+Heroes of the Storm 1.0-era replays are not currently supported for playback. Compatibility improvements will be explored in future releases.
+
 ## Installation
 
 Use Windows 10 or later (x64) and 64-bit Python 3.13. Open PowerShell in the project folder and run the following commands.
