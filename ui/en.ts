@@ -3,6 +3,10 @@
   <context>
     <name>ZPlayer</name>
     <message>
+      <source>拖动调整收藏夹顺序</source>
+      <translation>Drag to reorder folders</translation>
+    </message>
+    <message>
       <source>ZPlayer    风暴英雄录像馆</source>
       <translation>ZPlayer    Heroes of the Storm Replays</translation>
     </message>
@@ -60,7 +64,7 @@
     </message>
     <message>
       <source>收藏 </source>
-      <translation>Stars </translation>
+      <translation>Favorites </translation>
     </message>
     <message>
       <source>可播放</source>
@@ -1033,6 +1037,70 @@ Talents (original IDs shown when names are unavailable)
     <message>
       <source>有效记录 %1 本轮补验 %2 完整版本 %3</source>
       <translation>Valid records %1, checked %2, complete builds %3</translation>
+    </message>
+    <message>
+      <source>默认收藏</source>
+      <translation>Default favorites</translation>
+    </message>
+    <message>
+      <source>收藏夹不存在</source>
+      <translation>Folder not found</translation>
+    </message>
+    <message>
+      <source>请输入 1 至 40 个字符的收藏夹名称</source>
+      <translation>Enter a folder name of 1 to 40 characters.</translation>
+    </message>
+    <message>
+      <source>收藏夹名称已存在</source>
+      <translation>A folder with this name already exists.</translation>
+    </message>
+    <message>
+      <source>全部收藏</source>
+      <translation>All favorites</translation>
+    </message>
+    <message>
+      <source>全部录像</source>
+      <translation>All replays</translation>
+    </message>
+    <message>
+      <source>返回全部录像</source>
+      <translation>Back to all replays</translation>
+    </message>
+    <message>
+      <source>收藏管理</source>
+      <translation>Manage favorites</translation>
+    </message>
+    <message>
+      <source>管理收藏</source>
+      <translation>Manage favorites</translation>
+    </message>
+    <message>
+      <source>重命名</source>
+      <translation>Rename</translation>
+    </message>
+    <message>
+      <source>删除</source>
+      <translation>Delete</translation>
+    </message>
+    <message>
+      <source>新建收藏夹</source>
+      <translation>New folder</translation>
+    </message>
+    <message>
+      <source>删除收藏夹</source>
+      <translation>Delete folder</translation>
+    </message>
+    <message>
+      <source>删除“%1”？仅解除该收藏夹内的关联，录像文件不受影响。</source>
+      <translation>Delete “%1”? Only the links in this folder will be removed. Replay files will be kept.</translation>
+    </message>
+    <message>
+      <source>收藏夹名称</source>
+      <translation>Folder name</translation>
+    </message>
+    <message>
+      <source>保存</source>
+      <translation>Save</translation>
     </message>
   </context>
 </TS>

@@ -26,6 +26,6 @@ Item {
     onOnChanged:canvas.requestPaint()
     MouseArea { id:mouse;anchors.fill:parent;hoverEnabled:true;cursorShape:Qt.PointingHandCursor;onContainsMouseChanged:canvas.requestPaint();onClicked:control.toggle() }
     ToolTip.visible: mouse.containsMouse
-    ToolTip.text:on?qsTranslate("ZPlayer","取消收藏"):qsTranslate("ZPlayer","收藏录像")
+    ToolTip.text:qsTranslate("ZPlayer","管理收藏")
     Accessible.name: ToolTip.text
 }

@@ -30,6 +30,7 @@ class Manager(QObject):
     clientInfo=Signal('QVariantMap')
     mapInfo=Signal('QVariantMap')
     loaded=Signal('QVariantList','QVariantList',str)
+    collectionsChanged=Signal('QVariantList','QVariantMap')
     parsing=Signal(int,int)
     status=Signal(str)
     failure=Signal(str)
@@ -166,6 +167,7 @@ class Manager(QObject):
                 g['canLaunch']=v.get('canLaunch',False)
                 g['state']=v.get('state','异常')
             self.reportStamp=stamp
+            self.collectionsChanged.emit(*db.collections())
             self.result.emit((games,sorted(versions.values(),key=lambda v:int(v['build']),reverse=True),self.folder))
         except Exception as e:self.failure.emit(str(e))
         finally:
@@ -190,6 +192,23 @@ class Manager(QObject):
                     raise ValueError('客户端已变化，请刷新后再操作')
                 db.set_verified(build,instance,enabled)
                 self.refresh(True)
+            except Exception as exc:self.failure.emit(str(exc))
+        self.pool.submit(update)
+
+    @Slot(str,int,str,str)
+    def editCollection(self,action,folder,name,path):
+        if path and path not in self.games:return
+        self._update_collections(db.edit_collection,action,folder,name,path)
+
+    @Slot(int,int)
+    def moveCollection(self,folder,before):
+        self._update_collections(db.move_collection,folder,before)
+
+    def _update_collections(self,operation,*args):
+        def update():
+            try:
+                operation(*args)
+                self.collectionsChanged.emit(*db.collections())
             except Exception as exc:self.failure.emit(str(exc))
         self.pool.submit(update)
 

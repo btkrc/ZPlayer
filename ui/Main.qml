@@ -28,7 +28,7 @@ ApplicationWindow {
     function heroName(p) {return (english?p.heroEn:p.heroZh)||p.hero||""}
     property var player:({})
     property bool versionPage:false
-    property bool favorites:false
+    FavoriteMenu {id:folders;host:win}
     property bool onlyReady:false
     property bool busy:false
     property bool desc:true
@@ -38,7 +38,6 @@ ApplicationWindow {
     property string op:""
     property string token:""
     property string body:""
-    property int stars:0
     property var mapArchive:({})
     property var clientJobs:({})
     property var activeJob:Object.values(clientJobs).find(j=>j.running)||null
@@ -51,7 +50,7 @@ ApplicationWindow {
     property bool unionBusy:false
     property string unionStatus:""
     function filterVersion(b) {
-        search.text=b;favorites=false;onlyReady=false;refilter();versionPage=false
+        search.text=b;folders.filterId=0;onlyReady=false;refilter();versionPage=false
     }
     function pick(g) {
         current=g || {}
@@ -64,27 +63,21 @@ ApplicationWindow {
         return players.some(cho => cho.code === "Cho" && (cho.side === 0 || cho.side === 1)
             && players.some(gall => gall.code === "Gall" && gall.side === cho.side))
     }
-    function refilter() {
+    function refilter() { applyFilter(false) }
+    function applyFilter(keepDraft) {
         let terms=search.text.trim().toLowerCase().split(/\s+/)
         let key=["date","duration","build"][sort.currentIndex] || "date"
-        let f=allGames.filter(g=>(!favorites || g.star) && (!onlyReady || g.ready) && terms.every(t=>matchesTerm(g,t)))
+        let f=allGames.filter(g=>folders.matches(g.path) && (!onlyReady || g.ready) && terms.every(t=>matchesTerm(g,t)))
         f.sort((a,b)=>((a[key]||0)>(b[key]||0)?1:(a[key]||0)<(b[key]||0)?-1:0)*(desc?-1:1))
         changing=true
         let savedPath=current.path
         filtered=f
-        stars=allGames.filter(g=>g.star).length
         let i=f.findIndex(g=>g.path===savedPath)
         if(i<0)i=f.length?0:-1
         list.currentIndex=i
         changing=false
-        pick(f[i])
+        if(!keepDraft || !savedPath || !f[i] || f[i].path!==savedPath)pick(f[i])
         if(i>=0)list.positionViewAtIndex(i,ListView.Contain)
-    }
-    function favorite(g) {
-        g.star=!g.star
-        backend.save(g.path,"star",g.star?"1":"0")
-        allGames=allGames.map(x=>x.path===g.path?Object.assign({},g):x)
-        refilter()
     }
     function showVersion(b) {
         selectedVersion=versions.find(v=>v.build===String(b)) || versions[0] || {}
@@ -169,10 +162,35 @@ ApplicationWindow {
             ColumnLayout {
                 Layout.preferredWidth:Math.max(355,Math.min(478,win.width*.345));Layout.maximumWidth:Math.max(355,Math.min(478,win.width*.345));Layout.fillHeight:true;spacing:10
                 RowLayout {
-                    Text {text:qsTranslate("ZPlayer","本地录像");color:"white";font.pixelSize:21;font.bold:true}
-                    Text {text:filtered.length+" / "+countGames;color:"#91b5ed";font.pixelSize:14}
-                    Item{Layout.fillWidth:true}
-                    ActionBox{text:qsTranslate("ZPlayer","收藏 ")+stars;active:favorites;onClicked:{favorites=!favorites;refilter()}}
+                    Layout.fillWidth:true
+                    FavoriteAction {
+                        objectName:"backToReplays";glyph:"back";visible:folders.filterId!==0
+                        text:qsTranslate("ZPlayer","返回全部录像")
+                        onClicked:folders.selectFolder(0)
+                    }
+                    GridLayout {
+                        id:heading
+                        Layout.fillWidth:true;Layout.minimumWidth:0
+                        columns:width<210?1:3;rowSpacing:0;columnSpacing:8
+                        Text {
+                            objectName:"replayHeading";Layout.minimumWidth:0;Layout.fillWidth:true
+                            Layout.maximumWidth:heading.columns===1?Infinity:implicitWidth
+                            fontSizeMode:Text.HorizontalFit;minimumPixelSize:13
+                            text:folders.filterName;textFormat:Text.PlainText;elide:Text.ElideRight
+                            color:"white";font.pixelSize:heading.columns===1?16:21;font.bold:true
+                            HoverHandler {id:titleHover}
+                            ToolTip.visible:titleHover.hovered && truncated
+                            ToolTip.text:text
+                        }
+                        Text {id:tally;text:filtered.length+" / "+countGames;color:"#91b5ed";font.pixelSize:heading.columns===1?12:14}
+                        Item {visible:heading.columns===3;Layout.fillWidth:true}
+                    }
+                    ActionBox {
+                        objectName:"favoritesButton"
+                        text:qsTranslate("ZPlayer","收藏管理")
+                        active:folders.filterId!==0
+                        onClicked:folders.showAt(this,"")
+                    }
                     ActionBox{text:qsTranslate("ZPlayer","可播放");active:onlyReady;onClicked:{onlyReady=!onlyReady;refilter()}}
                 }
                 ColumnLayout {
@@ -251,7 +269,7 @@ ApplicationWindow {
                             Item {Layout.preferredWidth:24}
                         }
                         MouseArea {id:hit;anchors.fill:parent;hoverEnabled:true;onClicked:{list.currentIndex=row.index;list.forceActiveFocus()}}
-                        Star {anchors.right:parent.right;anchors.verticalCenter:parent.verticalCenter;on:row.modelData.star;onToggle:win.favorite(row.modelData)}
+                        Star {anchors.right:parent.right;anchors.verticalCenter:parent.verticalCenter;on:folders.has(row.modelData.path);onToggle:folders.showAt(this,row.modelData.path)}
                     }
                     Text {anchors.centerIn:parent;visible:!list.count;text:qsTranslate("ZPlayer","没有匹配的录像");color:"#c0caee"}
                 }
@@ -270,6 +288,27 @@ ApplicationWindow {
                         Text {text:(win.label(win.current.region))+"    "+(win.label(win.current.mode));font.pixelSize:15;color:"#88e0ff";font.bold:true}
                         Text {objectName:"mapTitle";text:win.mapName(win.current);width:parent.parent.width-52;elide:Text.ElideRight;fontSizeMode:Text.Fit;minimumPixelSize:22;font.pixelSize:34;font.bold:true;color:"white"}
                         Text {text:(win.current.date||"")+"     "+(win.current.time||"")+"     "+(win.current.version||"");color:"#d7e6ff";font.pixelSize:14}
+                        ListView {
+                            id:tags;objectName:"favoriteTags"
+                            width:parent.parent.width-210;height:24;visible:count>0;clip:true
+                            orientation:ListView.Horizontal;spacing:6;boundsBehavior:Flickable.StopAtBounds
+                            model:folders.items.filter(f=>folders.contains(win.selectedPath,f.id))
+                            onModelChanged:positionViewAtBeginning()
+                            ScrollBar.horizontal:ScrollBar {height:3}
+                            WheelHandler {target:null;onWheel:event=>{
+                                tags.contentX=Math.max(0,Math.min(tags.contentWidth-tags.width,tags.contentX-event.angleDelta.y/2))
+                            }}
+                            delegate:Rectangle {
+                                required property var modelData
+                                height:22;width:Math.min(178,caption.implicitWidth+18)
+                                color:"#da1a3260";border.color:"#648fcb";radius:4
+                                Text {id:caption;anchors.centerIn:parent;width:parent.width-14;elide:Text.ElideRight
+                                    textFormat:Text.PlainText;text:folders.titleFor(modelData);color:"#bcefff";font.pixelSize:12}
+                                HoverHandler {id:tagHover}
+                                ToolTip.visible:tagHover.hovered && caption.truncated
+                                ToolTip.text:caption.text
+                            }
+                        }
                     }
                     ActionBox {anchors.right:parent.right;anchors.bottom:parent.bottom;anchors.margins:18;accent:true;implicitHeight:45;implicitWidth:146
                         objectName:"playReplayButton";text:qsTranslate("ZPlayer","播放录像");picture:art+"storm_ui_ingame_replaypanel_icon_play.png"
