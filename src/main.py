@@ -10,6 +10,17 @@ from zplayer.i18n import Language
 from zplayer.assets import ART
 from zplayer.replays import ROOT
 
+def bind_selection(app,window,settings):
+    # 沿用录像索引的路径主键。启动扫描尚未结束或筛选为空时保留上次选择。
+    key='lastReplayPath'
+    window.setProperty('restorePath',settings.value(key,'',type=str))
+    def save_selection():
+        path=window.property('selectedPath')
+        if path and path!=settings.value(key,'',type=str):
+            settings.setValue(key,path)
+            settings.sync()
+    app.aboutToQuit.connect(save_selection)
+
 def main():
     QQuickStyle.setStyle('Basic')
     app=QGuiApplication(sys.argv)
@@ -56,6 +67,8 @@ def main():
             else:app.exit(0)
         manager.loaded.connect(lambda *_:QTimer.singleShot(0,validate))
         QTimer.singleShot(60000,validate)
+    else:
+        bind_selection(app,window,manager.translations.settings)
     manager.start()
     result=app.exec()
     manager.timer.stop()

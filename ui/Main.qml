@@ -17,6 +17,8 @@ ApplicationWindow {
     property int countGames:allGames.length
     property int countVersions:versions.length
     property var current:({})
+    readonly property string selectedPath:current.path || ""
+    property string restorePath:""
     property bool changing:false
     property var selectedVersion:({})
     property int parseDone:0
@@ -110,7 +112,9 @@ ApplicationWindow {
         function onLoaded(games,vs,folder) {
             allGames=games;versions=vs;directory=folder
             selectedVersion=vs.find(v=>v.build===selectedVersion.build)||vs.find(v=>v.ready)||vs.find(v=>v.installed)||vs[0]||{}
-            if(!current.path) current=games.find(g=>g.installed && g.title==="天空殿") || games.find(g=>g.installed) || {}
+            if(!current.path) current=(restorePath && games.find(g=>g.path===restorePath))
+                || games.find(g=>g.installed && g.title==="天空殿") || games.find(g=>g.installed) || {}
+            restorePath=""
             refilter()
         }
         function onParsing(done,total) {win.parseDone=done;win.parseTotal=total}
