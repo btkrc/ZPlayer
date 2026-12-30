@@ -31,6 +31,70 @@ def read_header(f):
         root=bytes(root.get('m_data') or root.get('m_dataDeprecated') or []).hex(),
         duration=h['m_elapsedGameLoops']//16)
 
+TAG_SUFFIX = re.compile(rb'#[0-9]{4,10}(?![0-9])')
+
+
+def account_levels(lobby, build, major):
+    """用两次出现的 Hero 标识定位大厅记录，按区服、子服和账号 ID 关联。"""
+    if build < (51978 if major == 2 else 52860):
+        return {}
+    records = []
+    # 首位玩家与后续玩家的位偏移不同，后续记录还可能多出加成位。
+    for shift in (2, 6 if build >= 69947 else 5):
+        mask = (1 << shift) - 1
+
+        def field(pos, size):
+            # 字节内低位先读，跨字节按读取顺序从高到低拼接。
+            return ((lobby[pos] >> shift) << (8 * size - 8 + shift)
+                    | int.from_bytes(lobby[pos+1:pos+size], 'big') << shift
+                    | lobby[pos+size] & mask)
+
+        hero = int.from_bytes(b'Hero', 'big')
+        marker = (hero >> shift & 0xffffff).to_bytes(3, 'big')
+        for hit in re.finditer(re.escape(marker), lobby):
+            pos = hit.start() - 2
+            if pos < 0 or pos + 22 >= len(lobby):
+                continue
+            if field(pos+1, 4) == field(pos+18, 4) == hero:
+                toon = field(pos, 1), field(pos+5, 4), field(pos+9, 8)
+                records.append((pos, toon))
+    records.sort()
+    result = {}
+    for index, (pos, toon) in enumerate(records):
+        # 下一条记录的角色信息前有四字节标识。等级紧随对齐后的 BattleTag。
+        last = index + 1 == len(records)
+        end = len(lobby) if last else records[index+1][0] - 4
+        matches = list(TAG_SUFFIX.finditer(lobby, pos+18, end))
+        if not toon[2] or len(matches) != 1 or toon in result:
+            result[toon] = None
+            continue
+        match = matches[0]
+        stop = match.end()
+        if stop+4 > end or (not last and stop+4 != end):
+            result[toon] = None
+            continue
+        result[toon] = (match.start(), stop, int.from_bytes(lobby[stop:stop+4], 'big'))
+    return result
+
+
+def account_level(lobby, levels, player):
+    t = player['m_toon']
+    record = levels.get((t['m_region'], t['m_realm'], t['m_id']))
+    name = player.get('m_name')
+    if not record or not name or player.get('m_control') != 2:
+        return None
+    separator, stop, level = record
+    start = separator - len(name)
+    if start < 2 or lobby[start:separator] != name or not 0 < level < 65535:
+        return None
+    # 7 位长度字段可能跨字节，检查可能的对齐位置，排除同名后缀误匹配。
+    x, y = lobby[start-2:start]
+    size = stop - start
+    if y >> 1 == size or any(y < 1 << k and ((x >> (k+1)) << k) + y == size for k in range(1, 8)):
+        return level
+    return None
+
+
 def parse(path):
     with path.open('rb') as f:
         r=read_header(f)
@@ -51,6 +115,7 @@ def parse(path):
             slots={s['m_workingSetSlotId']:s for s in init['m_lobbyState']['m_slots'] if s.get('m_workingSetSlotId') is not None}
         except Exception as e:r['warnings'].append('大厅信息不可用 '+str(e))
         lobby=a.read_file('replay.server.battlelobby') or b''
+        levels=account_levels(lobby,r['base'],int(r['version'].split('.')[0]))
         for j,pl in enumerate(d['m_playerList']):
             if pl.get('m_observe'):continue
             t=pl['m_toon']
@@ -60,6 +125,7 @@ def parse(path):
             name=text(pl['m_name'])
             tags=set(re.findall(re.escape(pl['m_name'])+rb'#[0-9]{4,10}(?![0-9])',lobby)) if name else set()
             r['players'].append(dict(name=name,account=account,tag=text(next(iter(tags))) if len(tags)==1 else '',
+                accountLevel=account_level(lobby,levels,pl),
                 hero=text(pl.get('m_hero')),code=text(slots.get(slot,{}).get('m_hero')),side=pl['m_teamId'],
                 won=pl['m_result']==1,slot=slot,k=None,d=None,a=None,talents=[]))
         try:

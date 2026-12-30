@@ -51,5 +51,6 @@ if __name__=='__main__':
     catalog()
     unpack("""(path like '%/storm_ui_glues_draft_portrait_%.dds' or path like '%/ui_targetportrait_hero_%.dds'
     or (path like '%loadscreen%.dds' and path not like '%icon%') or path like '%zhcn.%/localizeddata/gamestrings.txt'
+    or path like '%enus.%/localizeddata/gamestrings.txt'
     or path like '%/storm_ui_loading_nexusicon.dds' or path like '%/storm_ui_backdrop_galaxy2.dds'
     or path like '%replaypanel%.dds' or path like '%storm_ui_glues_background%.dds')""",work/'assets')

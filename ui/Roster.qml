@@ -4,6 +4,7 @@ import QtQuick.Layouts
 ColumnLayout {
     id: team
     required property var players
+    property bool english:false
     required property bool red
     signal inspect(var player)
     property color tint: red?"#ff859b":"#6bd8ff"
@@ -39,7 +40,23 @@ ColumnLayout {
                 ColumnLayout {
                     Layout.fillWidth:true;spacing:1
                     Text {Layout.fillWidth:true;elide:Text.ElideRight;textFormat:Text.PlainText;text:entry.modelData.name;color:"white";font.pixelSize:15;font.bold:true}
-                    Text {Layout.fillWidth:true;elide:Text.ElideRight;text:entry.modelData.hero || qsTranslate("ZPlayer","未知英雄");color:team.tint;font.pixelSize:13 }
+                    Item {
+                        Layout.fillWidth:true;implicitHeight:heroName.implicitHeight;clip:true
+                        Text {
+                            id:heroName
+                            width:Math.min(implicitWidth,Math.max(0,parent.width-(level.visible?level.width+6:0)))
+                            elide:Text.ElideRight;textFormat:Text.PlainText
+                            text:(team.english?entry.modelData.heroEn:entry.modelData.heroZh) || entry.modelData.hero || qsTranslate("ZPlayer","未知英雄")
+                            color:team.tint;font.pixelSize:13
+                        }
+                        Text {
+                            id:level
+                            anchors.left:heroName.right;anchors.leftMargin:6;anchors.baseline:heroName.baseline
+                            visible:!!entry.modelData.accountLevel
+                            text:visible?"Lv."+entry.modelData.accountLevel:""
+                            color:team.tint;opacity:0.78;font.pixelSize:11;font.family:"Segoe UI"
+                        }
+                    }
                 }
                 Row {
                     Repeater {

@@ -19,6 +19,11 @@ ApplicationWindow {
     property var current:({})
     property bool changing:false
     property var selectedVersion:({})
+    property int parseDone:0
+    property int parseTotal:0
+    property bool english:backend.language==="en"
+    function mapName(g) {return (english?g.titleEn:g.titleZh)||g.title||""}
+    function heroName(p) {return (english?p.heroEn:p.heroZh)||p.hero||""}
     property var player:({})
     property bool versionPage:false
     property bool favorites:false
@@ -108,6 +113,7 @@ ApplicationWindow {
             if(!current.path) current=games.find(g=>g.installed && g.title==="天空殿") || games.find(g=>g.installed) || {}
             refilter()
         }
+        function onParsing(done,total) {win.parseDone=done;win.parseTotal=total}
         function onClientInfo(data) {win.clientJobs=data}
         function onMapInfo(data) {win.mapArchive=data}
         function onUnionInfo(s,running) {win.unionStatus=s;win.unionBusy=running}
@@ -165,6 +171,24 @@ ApplicationWindow {
                     ActionBox{text:qsTranslate("ZPlayer","收藏 ")+stars;active:favorites;onClicked:{favorites=!favorites;refilter()}}
                     ActionBox{text:qsTranslate("ZPlayer","可播放");active:onlyReady;onClicked:{onlyReady=!onlyReady;refilter()}}
                 }
+                ColumnLayout {
+                    objectName:"parseProgress"
+                    visible:win.parseTotal>0
+                    Layout.fillWidth:true;spacing:5
+                    Text {
+                        objectName:"parseCount"
+                        text:qsTranslate("ZPlayer","正在解析  %1 / %2").arg(win.parseDone).arg(win.parseTotal)
+                        color:"#bceaff";font.pixelSize:14;font.bold:true
+                    }
+                    ProgressBar {
+                        Layout.fillWidth:true;from:0;to:Math.max(1,win.parseTotal);value:win.parseDone
+                        background:Rectangle {implicitHeight:6;color:"#243862";radius:3}
+                        contentItem:Item {
+                            implicitHeight:6
+                            Rectangle {width:parent.width*win.parseDone/Math.max(1,win.parseTotal);height:parent.height;color:"#55d9ff";radius:3}
+                        }
+                    }
+                }
                 TextField {
                     id: search; Layout.fillWidth:true;Layout.preferredHeight:39;color:"white";leftPadding:14
                     placeholderText:qsTranslate("ZPlayer","搜索地图、英雄、玩家、账号或版本");placeholderTextColor:"#879cc6";selectByMouse:true
@@ -211,7 +235,7 @@ ApplicationWindow {
                             ColumnLayout {
                                 Layout.fillWidth:true;spacing:5
                                 RowLayout {
-                                    Text {text:row.modelData.title||qsTranslate("ZPlayer","无法解析");Layout.fillWidth:true;elide:Text.ElideRight;color:"white";font.bold:true;font.pixelSize:16}
+                                    Text {text:win.mapName(row.modelData)||qsTranslate("ZPlayer","无法解析");Layout.fillWidth:true;elide:Text.ElideRight;color:"white";font.bold:true;font.pixelSize:16}
                                     Text {text:row.modelData.time;color:"#d7e7ff";font.family:"Consolas";font.pixelSize:14}
                                 }
                                 Text {text:(row.modelData.date||qsTranslate("ZPlayer","未知"))+"   "+(win.label(row.modelData.mode));color:"#b7c9ed";font.pixelSize:12}
@@ -240,7 +264,7 @@ ApplicationWindow {
                     Column {
                         anchors.left:parent.left;anchors.leftMargin:26;anchors.verticalCenter:parent.verticalCenter;spacing:8
                         Text {text:(win.label(win.current.region))+"    "+(win.label(win.current.mode));font.pixelSize:15;color:"#88e0ff";font.bold:true}
-                        Text {text:win.current.title||"";font.pixelSize:34;font.bold:true;color:"white"}
+                        Text {objectName:"mapTitle";text:win.mapName(win.current);width:parent.parent.width-52;elide:Text.ElideRight;fontSizeMode:Text.Fit;minimumPixelSize:22;font.pixelSize:34;font.bold:true;color:"white"}
                         Text {text:(win.current.date||"")+"     "+(win.current.time||"")+"     "+(win.current.version||"");color:"#d7e6ff";font.pixelSize:14}
                     }
                     ActionBox {anchors.right:parent.right;anchors.bottom:parent.bottom;anchors.margins:18;accent:true;implicitHeight:45;implicitWidth:146
@@ -249,8 +273,8 @@ ApplicationWindow {
                 }
                 RowLayout {
                     Layout.fillHeight:true;Layout.fillWidth:true;spacing:10
-                    Roster {Layout.fillHeight:true;Layout.fillWidth:true;Layout.preferredWidth:1;red:false;players:(win.current.players||[]).filter(p=>p.side===0);onInspect:p=>{win.player=p;stats.open()}}
-                    Roster {Layout.fillHeight:true;Layout.fillWidth:true;Layout.preferredWidth:1;red:true;players:(win.current.players||[]).filter(p=>p.side===1);onInspect:p=>{win.player=p;stats.open()}}
+                    Roster {Layout.fillHeight:true;Layout.fillWidth:true;Layout.preferredWidth:1;english:win.english;red:false;players:(win.current.players||[]).filter(p=>p.side===0);onInspect:p=>{win.player=p;stats.open()}}
+                    Roster {Layout.fillHeight:true;Layout.fillWidth:true;Layout.preferredWidth:1;english:win.english;red:true;players:(win.current.players||[]).filter(p=>p.side===1);onInspect:p=>{win.player=p;stats.open()}}
                 }
                 RowLayout {
                     Text {text:win.current.file||"";textFormat:Text.PlainText;Layout.fillWidth:true;elide:Text.ElideMiddle;color:"#b4c8ed";font.pixelSize:13}
@@ -294,8 +318,8 @@ ApplicationWindow {
                 ActionBox {objectName:popup.accept?'confirmOperation':'';visible:!!popup.accept;text:popup.accept;accent:true;onClicked:{popup.close();popup.agreed()}}}
         }
     }
-    Panel {id:stats;title:(win.player.hero||"")+"    "+(win.player.name||"")
-        details:"BattleTag    "+(win.player.tag||qsTranslate("ZPlayer","无法确认"))+qsTranslate("ZPlayer","\n账号标识    ")+(win.player.account||qsTranslate("ZPlayer","未知"))+qsTranslate("ZPlayer","\n\n天赋选择（无法匹配中文时显示原始标识）\n")+((win.player.skills||[]).join("\n")||qsTranslate("ZPlayer","未记录"))}
+    Panel {id:stats;objectName:"playerDetails";title:win.heroName(win.player)+"    "+(win.player.name||"")
+        details:"BattleTag    "+(win.player.tag||qsTranslate("ZPlayer","无法确认"))+qsTranslate("ZPlayer","\n账号标识    ")+(win.player.account||qsTranslate("ZPlayer","未知"))+(win.player.accountLevel?"\n"+qsTranslate("ZPlayer","账号等级")+"    Lv."+win.player.accountLevel:"")+qsTranslate("ZPlayer","\n\n天赋选择（无法匹配名称时显示原始标识）\n")+(((win.english?win.player.skillsEn:win.player.skills)||[]).join("\n")||qsTranslate("ZPlayer","未记录"))}
     Panel {id:info;title:qsTranslate("ZPlayer","录像信息");details:[current.path,"",qsTranslate("ZPlayer","游戏版本    ")+current.version,qsTranslate("ZPlayer","基础版本    ")+current.base+qsTranslate("ZPlayer","    数据版本    ")+current.data,"Root    "+current.root,qsTranslate("ZPlayer","地图依赖    ")+(current.handles||[]).length,(current.warnings||[]).map(w=>win.label(w)).join("\n")].join("\n")}
     Panel {id:prompt;details:win.label(win.body);accept:win.op?qsTranslate("ZPlayer","确认继续"):"";onAgreed:backend.restore(win.token,win.op)}
 }

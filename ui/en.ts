@@ -167,7 +167,7 @@ Account ID    </translation>
     <message>
       <source>
 
-天赋选择（无法匹配中文时显示原始标识）
+天赋选择（无法匹配名称时显示原始标识）
 </source>
       <translation>
 
@@ -621,6 +621,10 @@ Talents (original IDs shown when names are unavailable)
     <message>
       <source>切换器不匹配</source>
       <translation>Switcher mismatch</translation>
+    </message>
+    <message>
+      <source>账号等级</source>
+      <translation>Account level</translation>
     </message>
     <message>
       <source>没有找到原生共享存储</source>

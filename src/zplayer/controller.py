@@ -30,6 +30,7 @@ class Manager(QObject):
     clientInfo=Signal('QVariantMap')
     mapInfo=Signal('QVariantMap')
     loaded=Signal('QVariantList','QVariantList',str)
+    parsing=Signal(int,int)
     status=Signal(str)
     failure=Signal(str)
     busy=Signal(bool)
@@ -148,7 +149,7 @@ class Manager(QObject):
 
     def refresh(self,force):
         try:
-            games,n=db.index(self.folder,lambda i,total:self.status.emit(f'正在解析  {i} / {total}'))
+            games,n=db.index(self.folder,self.parsing.emit)
             current=casc.snapshot()
             marks=casc.migrate_marks(db.verified_clients())
             stamp=(current,marks)
@@ -167,7 +168,9 @@ class Manager(QObject):
             self.reportStamp=stamp
             self.result.emit((games,sorted(versions.values(),key=lambda v:int(v['build']),reverse=True),self.folder))
         except Exception as e:self.failure.emit(str(e))
-        finally:self.scanning=False
+        finally:
+            self.parsing.emit(0,0)
+            self.scanning=False
 
     @Slot(object)
     def publish(self,data):

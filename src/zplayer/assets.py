@@ -1,3 +1,4 @@
+import json,re
 from .database import DATA
 from functools import lru_cache
 
@@ -11,22 +12,60 @@ def art(stem):
     return file.as_uri() if file.exists() else ''
 
 @lru_cache
-def strings():
+def strings(language='zhcn'):
     names={}
-    for f in ART.glob('*gamestrings.txt'):
+    for f in ART.glob('*_'+language+'.*gamestrings.txt'):
         for line in f.read_text('utf-8-sig',errors='replace').splitlines():
             if line.startswith(('Button/Name/','Hero/Name/')) and '=' in line:
                 k,v=line.split('=',1)
                 names[k.casefold()]=v
     return names
 
+
+MAP_EN=dict(zip(MAPS,[
+    'Cursed Hollow','Tomb of the Spider Queen','Towers of Doom','Dragon Shire',
+    'Garden of Terror','Sky Temple','Volskaya Foundry',"Blackheart's Bay",
+    'Braxis Holdout','Hanamura Temple','Warhead Junction','Infernal Shrines',
+    'Alterac Pass','Silver City','Haunted Mines','Battlefield of Eternity','Braxis Outpost'
+]))
+MAP_ZH={v:k for k,v in MAP_EN.items()}
+
+
+@lru_cache(maxsize=64)
+def names(root):
+    if re.fullmatch('[0-9a-f]{32}',root):
+        path=ART/'names'/(root+'.json')
+        if path.is_file():
+            data=json.loads(path.read_text('utf8'))
+            heroes=data['heroes']
+            return heroes,{v:k for k,v in heroes.items()},data['talents']
+    cn,en=strings(),strings('enus')
+    heroes={cn[k]:en[k] for k in cn.keys() & en.keys() if k.startswith('hero/')}
+    return heroes,{v:k for k,v in heroes.items()},{}
+
+
+def skill(key,language):
+    lookup=strings(language)
+    for candidate in (key,key.replace('Talent','',1)):
+        value=lookup.get('button/name/'+candidate.lower())
+        if value:return value
+    return key
+
+
 def decorate(g):
-    g['picture']=art('map_'+MAPS.get(g.get('title'),''))
+    title=g.get('title','')
+    g['titleZh']=MAP_ZH.get(title,title)
+    g['titleEn']=MAP_EN.get(title,title)
+    g['picture']=art('map_'+MAPS.get(g['titleZh'],''))
     t=g.get('duration',0)
     g['time']=f'{t//60:02}:{t%60:02}'
+    en,zh,talents=names(g.get('root') or '')
     for p in g.get('players',[]):
         p['portrait']=art('storm_ui_glues_draft_portrait_'+p['code'].lower())
-        p['skills']=[strings().get('button/name/'+k.lower(),strings().get('button/name/'+k.replace('Talent','',1).lower(),k)) for k in p['talents']]
-    g['query']=' '.join([str(g.get(k,'')) for k in ('file','version','mode','region','title','note')]+
-        [str(p[k]) for p in g.get('players',[]) for k in ('name','hero','code','tag','account')]).casefold()
+        p['heroEn']=en.get(p['hero'],p['hero'])
+        p['heroZh']=zh.get(p['hero'],p['hero'])
+        for field,locale,index in [('skills','zhcn',0),('skillsEn','enus',1)]:
+            p[field]=[talents[k.lower()][index] if k.lower() in talents else skill(k,locale) for k in p['talents']]
+    g['query']=' '.join([str(g.get(k,'')) for k in ('file','version','mode','region','titleZh','titleEn','note')]+
+        [str(p[k]) for p in g.get('players',[]) for k in ('name','heroZh','heroEn','code','tag','account')]).casefold()
     return g

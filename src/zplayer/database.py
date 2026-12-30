@@ -1,4 +1,6 @@
 import json
+import os
+from concurrent.futures import ProcessPoolExecutor, as_completed
 import sqlite3
 from pathlib import Path
 from contextlib import closing
@@ -6,7 +8,7 @@ from .replays import parse,ROOT
 
 DATA=ROOT/'runtime'
 DB=DATA/'zplayer.sqlite'
-SCHEMA=2
+SCHEMA=3
 
 def connect():
     DATA.mkdir(exist_ok=True)
@@ -38,6 +40,33 @@ def save(path,field,value):
     with closing(connect()) as db,db:
         db.execute('update games set '+field+'=? where path=?',(value,path))
 
+def _parse_file(path):
+    try:
+        return json.dumps(parse(path),ensure_ascii=False),''
+    except Exception as exc:
+        return '{}',f'{type(exc).__name__} {str(exc)[:180]}'
+
+
+def _parse_batch(paths):
+    # 小批量避免 Windows 创建解释器的开销。工作进程只读录像，SQLite 由扫描线程写入。
+    remaining=dict.fromkeys(paths)
+    workers=min(6,max(1,(os.cpu_count() or 1)-1),len(paths))
+    if workers>1 and len(paths)>=6:
+        try:
+            with ProcessPoolExecutor(max_workers=workers) as pool:
+                jobs={pool.submit(_parse_file,p):p for p in paths}
+                for future in as_completed(jobs):
+                    p=jobs[future]
+                    result=future.result()
+                    del remaining[p]
+                    yield p,result
+        except (OSError,RuntimeError):
+            # 受限环境无法创建进程池时，只处理尚未返回的文件。
+            pass
+    for p in remaining:
+        yield p,_parse_file(p)
+
+
 def index(folder,progress=lambda *_:None):
     folder=Path(folder).resolve()
     if not folder.is_dir():raise ValueError('找不到录像目录')
@@ -45,29 +74,28 @@ def index(folder,progress=lambda *_:None):
     with closing(connect()) as db:
         db.execute("insert or replace into settings values('folder',?)",(str(folder),))
         db.commit()
-        out=[]
-        changed=0
-        for num,p in enumerate(paths,1):
-            path=str(p)
-            row=db.execute('select * from games where path=?',(path,)).fetchone()
+        stamps=dict(db.execute('select path,stamp from games'))
+        pending={}
+        available=[]
+        for p in paths:
             try:
                 st=p.stat()
-                stamp=f'{SCHEMA}-{st.st_size}-{st.st_mtime_ns}'
             except OSError:continue
-            if not row or row['stamp']!=stamp:
-                progress(num,len(paths))
-                changed+=1
-                try:
-                    payload=json.dumps(parse(p),ensure_ascii=False)
-                    error=''
-                except Exception as e:
-                    error=f'{type(e).__name__} {str(e)[:180]}'
-                    payload='{}'
-                with db:
-                    db.execute('insert into games(path,stamp,payload,error) values(?,?,?,?) on conflict(path) do update set stamp=excluded.stamp,payload=excluded.payload,error=excluded.error',(path,stamp,payload,error))
-                row=db.execute('select * from games where path=?',(path,)).fetchone()
-            out.append(dict(json.loads(row['payload']),path=path,file=p.name,star=bool(row['star']),note=row['note'],error=row['error']))
-    return out,changed
+            stamp=f'{SCHEMA}-{st.st_size}-{st.st_mtime_ns}'
+            available.append(str(p))
+            if stamps.get(str(p))!=stamp:
+                pending[p]=stamp
+        total=len(pending)
+        if total:progress(0,total)
+        for num,(p,(payload,error)) in enumerate(_parse_batch(pending),1):
+            with db:
+                db.execute('insert into games(path,stamp,payload,error) values(?,?,?,?) on conflict(path) do update set stamp=excluded.stamp,payload=excluded.payload,error=excluded.error',(str(p),pending[p],payload,error))
+            progress(num,total)
+        out=[]
+        for path in available:
+            row=db.execute('select * from games where path=?',(path,)).fetchone()
+            out.append(dict(json.loads(row['payload']),path=path,file=Path(path).name,star=bool(row['star']),note=row['note'],error=row['error']))
+    return out,total
 
 if __name__=='__main__':
     from collections import Counter
