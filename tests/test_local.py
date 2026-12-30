@@ -7,6 +7,22 @@ sys.path.insert(0,str(ROOT/'src'))
 from zplayer import database as db,assets,casc,locale_cn,replays,progress
 
 class Local(unittest.TestCase):
+    def test_speech_config(self):
+        info=b'header\ncn|1|key||||||Windows x86_64 zhCN text?zhCN speech?|'
+        self.assertTrue(locale_cn.chinese_tags(info))
+        self.assertFalse(locale_cn.chinese_tags(info.replace(b'zhCN speech',b'enUS speech')))
+        self.assertFalse(locale_cn.chinese_tags(info.replace(b'zhCN speech',b'')))
+        with tempfile.TemporaryDirectory() as td:
+            path=Path(td)/'Variables.txt'
+            self.assertFalse(locale_cn.configured(path))
+            raw=b'\xef\xbb\xbflocaleidassets=zhCN\n localeidassets = enUS\nlocaleiddata=zhCN\n'
+            path.write_bytes(raw)
+            self.assertFalse(locale_cn.configured(path))
+            self.assertEqual(locale_cn.apply_cn(path).read_bytes(),raw)
+            self.assertTrue(path.read_bytes().startswith(b'\xef\xbb\xbf'))
+            self.assertTrue(locale_cn.configured(path))
+            self.assertIsNone(locale_cn.apply_cn(path))
+
     def test_locale_backup(self):
         with tempfile.TemporaryDirectory() as td:
             v=Path(td)/'Variables.txt'

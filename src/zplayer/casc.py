@@ -4,6 +4,7 @@ from functools import lru_cache
 from pathlib import Path
 from .replays import ROOT
 from .database import DATA
+from . import locale_cn
 REPORTS=DATA/'reports'
 SHARED=Path(os.environ.get('PROGRAMDATA','C:/ProgramData'))/'Blizzard Entertainment/Battle.net/Cache'
 
@@ -134,7 +135,7 @@ def snapshot():
     paths.extend(sorted((CLIENT/'HeroesData/config').glob('*/*/*')))
     for build in index.get('versions',[]):
         paths.extend([NATIVE/(build+'.info'),CLIENT/f'Versions/Base{build}/HeroesOfTheStorm_x64.exe'])
-    return reports,dirty,tuple((str(p),signature(p)) for p in paths)
+    return reports,dirty,tuple((str(p),signature(p)) for p in paths)+(('zhCN',locale_cn.configured()),)
 
 def inventory(games,current=None,marks=None):
     if marks is None:
@@ -151,6 +152,7 @@ def inventory(games,current=None,marks=None):
     index=native_state()
     try:shared_size=native_size(index)
     except (OSError,ValueError,IndexError):shared_size=0
+    chinese=locale_cn.configured()
     result={}
     for g in games:
         if not g.get('build'):continue
@@ -164,12 +166,14 @@ def inventory(games,current=None,marks=None):
             try:
                 scan=scans[b]
                 root=spec['root']
-                if not shared_size or g.get('root')!=root or scan['version']!=(NATIVE/(b+'.info')).read_text().splitlines()[1].split('|')[11] or not any(
+                info=(NATIVE/(b+'.info')).read_bytes()
+                if not shared_size or g.get('root')!=root or scan['version']!=info.decode().splitlines()[1].split('|')[11] or not any(
                         v['root']==root for v in scan['variants']):
                     raise ValueError('版本不一致')
                 exe=CLIENT/f'Versions/Base{b}/HeroesOfTheStorm_x64.exe'
                 if file_hash(exe,signature(exe),'md5')!=spec['engine']:
                     raise ValueError('引擎摘要异常')
+                tagged=locale_cn.chinese_tags(info)
                 instance=client_instance(b,root)
             except (OSError,ValueError,IndexError,KeyError,TypeError):
                 pass
@@ -178,7 +182,8 @@ def inventory(games,current=None,marks=None):
             result[b]=dict(build=b,version=g['version'],count=1,ready=ready,instance=instance,
                 installed=installed,canLaunch=installed,managed=False,native=True,
                 state=('可播放' if ready else '待播放验证') if installed else '异常',
-                locale='简体中文及普通话' if installed else '待核对',
+                locale=('待核对' if not installed else '中文标签异常' if not tagged else
+                        '文本及语音设为简中' if chinese else '播放时配置中文'),
                 disk=f'{shared_size/2**30:.2f} GiB',shared='100.00%' if installed else '异常',
                 integrity='归档基准及索引通过' if installed else '检查失败',
                 engine='引擎哈希通过' if installed else '客户端检查失败')

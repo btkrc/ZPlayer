@@ -52,7 +52,7 @@ RowLayout {
             Text {text:ver.version||qsTranslate("ZPlayer","未选择版本");font.pixelSize:26;font.bold:true;color:"white"}
             Text {text:(page.host.label(ver.state)||"")+"    "+(page.host.label(ver.engine)||"");color:"#85dfff";font.pixelSize:15}
             Repeater {
-                model:[[qsTranslate("ZPlayer","关联录像"),(ver.count||0)],[ver.native?qsTranslate("ZPlayer","运行环境检查"):qsTranslate("ZPlayer","有效校验记录"),page.host.label(ver.integrity)],[qsTranslate("ZPlayer","中文资源"),page.host.label(ver.locale)],[qsTranslate("ZPlayer","本版地图原件"),page.ratio(page.archive)],[qsTranslate("ZPlayer","地图齐全的录像"),page.archive.count?page.archive.ready+" / "+page.archive.count:qsTranslate("ZPlayer","待核对")],[qsTranslate("ZPlayer","客户端资源覆盖率"),page.host.label(ver.shared)],[qsTranslate("ZPlayer","共享归档总量"),page.host.label(ver.disk)]]
+                model:[[qsTranslate("ZPlayer","关联录像"),(ver.count||0)],[ver.native?qsTranslate("ZPlayer","运行环境检查"):qsTranslate("ZPlayer","有效校验记录"),page.host.label(ver.integrity)],[qsTranslate("ZPlayer","游戏语言设置"),page.host.label(ver.locale)],[qsTranslate("ZPlayer","本版地图原件"),page.ratio(page.archive)],[qsTranslate("ZPlayer","地图齐全的录像"),page.archive.count?page.archive.ready+" / "+page.archive.count:qsTranslate("ZPlayer","待核对")],[qsTranslate("ZPlayer","客户端资源覆盖率"),page.host.label(ver.shared)],[qsTranslate("ZPlayer","共享归档总量"),page.host.label(ver.disk)]]
                 delegate:RowLayout {required property var modelData;Layout.fillWidth:true
                     Text {text:modelData[0];color:"#98add7";font.pixelSize:14;Layout.fillWidth:true}
                     Text {text:modelData[1]||qsTranslate("ZPlayer","未知");color:"white";font.pixelSize:14}

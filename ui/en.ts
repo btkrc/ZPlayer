@@ -283,8 +283,8 @@ Talents (original IDs shown when names are unavailable)
       <translation>Verified objects</translation>
     </message>
     <message>
-      <source>中文资源</source>
-      <translation>Chinese assets</translation>
+      <source>游戏语言设置</source>
+      <translation>Game language</translation>
     </message>
     <message>
       <source>本版地图原件</source>
@@ -375,8 +375,16 @@ Talents (original IDs shown when names are unavailable)
       <translation>Error</translation>
     </message>
     <message>
-      <source>简体中文及普通话</source>
-      <translation>Simplified Chinese / Mandarin</translation>
+      <source>文本及语音设为简中</source>
+      <translation>Text and speech: zhCN</translation>
+    </message>
+    <message>
+      <source>播放时配置中文</source>
+      <translation>Set to zhCN on launch</translation>
+    </message>
+    <message>
+      <source>中文标签异常</source>
+      <translation>Invalid zhCN tags</translation>
     </message>
     <message>
       <source>组装时配置中文</source>

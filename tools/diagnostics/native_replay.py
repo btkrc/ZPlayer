@@ -10,7 +10,7 @@ from dual_casc import home,lab,client,reports,check,put,md
 from dual_test import digest,ensure_idle,scan,maps
 from zplayer.replays import read_header
 from zplayer import launch_profile, playback
-from zplayer.locale_cn import variables
+from zplayer.locale_cn import variables,configured,chinese_tags
 import json
 
 
@@ -55,8 +55,8 @@ def replay(path,launch,job=None):
     if launch:
         ensure_idle()
         check(not maps(game,fetch=True),'地图依赖不完整')
-        cfg=variables().read_text('utf-8-sig').lower().splitlines()
-        check(all('localeid'+x+'=zhcn' in cfg for x in ('assets','data')),'请先配置中文')
+        check(chinese_tags(configs[b]),'中文标签异常')
+        check(configured(variables()),'请先配置中文')
         ensure_idle()
         switch=launch_profile.prepare(lab,client,b,configs[b])
         code=playback.start_switcher(switch,copy,job)
