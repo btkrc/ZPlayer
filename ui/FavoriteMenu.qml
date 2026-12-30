@@ -63,7 +63,7 @@ Popup {
                     menu.filterId=0
                     menu.close()
                 }
-                menu.host.applyFilter(true)
+                menu.host.refilter()
             }
         }
     }
@@ -172,7 +172,7 @@ Popup {
                             }
                         }
                         Text {Layout.fillWidth:true;Layout.minimumWidth:0;elide:Text.ElideRight;textFormat:Text.PlainText
-                            text:menu.titleFor(row.modelData);color:entry.highlighted?"#affaff":"#e2efff";font.pixelSize:14}
+                            renderType:Text.NativeRendering;text:menu.titleFor(row.modelData);color:entry.highlighted?"#affaff":"#e2efff";font.pixelSize:14}
                         Text {Layout.rightMargin:row.folderId<=0?70:0;text:menu.countFor(row.folderId);color:"#99c9ff";font.pixelSize:13}
                     }
                     ToolTip.visible:hovered

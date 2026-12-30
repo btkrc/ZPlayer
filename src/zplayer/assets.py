@@ -11,6 +11,18 @@ def art(stem):
     file=ART/(stem+'.png')
     return file.as_uri() if file.exists() else ''
 
+@lru_cache(maxsize=64)
+def cover_width(stem):
+    """索引线程只读 PNG 头，避免 Qt 按统一的大尺寸放大小图并长期占用内存。"""
+    try:
+        with (ART/(stem+'.png')).open('rb') as stream:
+            header=stream.read(24)
+        if header[12:16]==b'IHDR':
+            return min(1024,int.from_bytes(header[16:20],'big')) or 1024
+    except OSError:
+        pass
+    return 1024
+
 @lru_cache
 def strings(language='zhcn'):
     names={}
@@ -56,7 +68,9 @@ def decorate(g):
     title=g.get('title','')
     g['titleZh']=MAP_ZH.get(title,title)
     g['titleEn']=MAP_EN.get(title,title)
-    g['picture']=art('map_'+MAPS.get(g['titleZh'],''))
+    stem='map_'+MAPS.get(g['titleZh'],'')
+    g['picture']=art(stem)
+    g['coverWidth']=cover_width(stem) if g['picture'] else 0
     t=g.get('duration',0)
     g['time']=f'{t//60:02}:{t%60:02}'
     en,zh,talents=names(g.get('root') or '')

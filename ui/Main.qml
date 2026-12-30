@@ -64,20 +64,32 @@ ApplicationWindow {
             && players.some(gall => gall.code === "Gall" && gall.side === cho.side))
     }
     function refilter() { applyFilter(false) }
-    function applyFilter(keepDraft) {
+    function applyFilter(freshData) {
         let terms=search.text.trim().toLowerCase().split(/\s+/)
         let key=["date","duration","build"][sort.currentIndex] || "date"
         let f=allGames.filter(g=>folders.matches(g.path) && (!onlyReady || g.ready) && terms.every(t=>matchesTerm(g,t)))
         f.sort((a,b)=>((a[key]||0)>(b[key]||0)?1:(a[key]||0)<(b[key]||0)?-1:0)*(desc?-1:1))
-        changing=true
+        // 后台重扫可能只更新同一路径的版本状态或备注，不能按路径跳过这类刷新。
+        if(!freshData && f.length===filtered.length && f.every((g,i)=>g.path===filtered[i].path))return
         let savedPath=current.path
-        filtered=f
         let i=f.findIndex(g=>g.path===savedPath)
         if(i<0)i=f.length?0:-1
-        list.currentIndex=i
+        changing=true
+        // ListView 只管理行位置，数据由 filtered 提供，排序不重置模型。
+        const delta=f.length-positions.count
+        if(delta<0)positions.remove(f.length,-delta)
+        if(delta>0)positions.append(Array(delta).fill({slot:true}))
+        filtered=f
+        // 先提交行数变化再判断可见范围，避免依据上一轮的行位置滚动。
+        if(delta)list.forceLayout()
+        if(list.currentIndex!==i)list.currentIndex=i
+        if(freshData || !savedPath || !f[i] || f[i].path!==savedPath)pick(f[i])
+        if(i>=0){
+            const item=list.itemAtIndex(i)
+            if(!item || item.y<list.contentY || item.y+item.height>list.contentY+list.height)
+                list.positionViewAtIndex(i,ListView.Contain)
+        }
         changing=false
-        if(!keepDraft || !savedPath || !f[i] || f[i].path!==savedPath)pick(f[i])
-        if(i>=0)list.positionViewAtIndex(i,ListView.Contain)
     }
     function showVersion(b) {
         selectedVersion=versions.find(v=>v.build===String(b)) || versions[0] || {}
@@ -108,7 +120,7 @@ ApplicationWindow {
             if(!current.path) current=(restorePath && games.find(g=>g.path===restorePath))
                 || games.find(g=>g.installed && g.title==="天空殿") || games.find(g=>g.installed) || {}
             restorePath=""
-            refilter()
+            applyFilter(true)
         }
         function onParsing(done,total) {win.parseDone=done;win.parseTotal=total}
         function onClientInfo(data) {win.clientJobs=data}
@@ -174,6 +186,7 @@ ApplicationWindow {
                         columns:width<210?1:3;rowSpacing:0;columnSpacing:8
                         Text {
                             objectName:"replayHeading";Layout.minimumWidth:0;Layout.fillWidth:true
+                            renderType:folders.filterId>0?Text.NativeRendering:Text.QtRendering
                             Layout.maximumWidth:heading.columns===1?Infinity:implicitWidth
                             fontSizeMode:Text.HorizontalFit;minimumPixelSize:13
                             text:folders.filterName;textFormat:Text.PlainText;elide:Text.ElideRight
@@ -223,6 +236,8 @@ ApplicationWindow {
                     ComboBox {
                         id:sort;objectName:"replaySort";model:["对战日期","对战时长","游戏版本"]
                         displayText:win.label(currentText)
+                        // 保留 Basic 主题的默认控件，只调整切换排序时变化的文本。
+                        Binding {target:sort.contentItem;property:"renderType";value:Text.NativeRendering}
                         delegate:ItemDelegate {
                             required property string modelData
                             required property int index
@@ -236,15 +251,33 @@ ApplicationWindow {
                     }
                     ActionBox {text:desc?qsTranslate("ZPlayer","降序"):qsTranslate("ZPlayer","升序");implicitHeight:31;onClicked:{desc=!desc;refilter()}}
                 }
+                ListModel {id:positions}
                 ListView {
                     id:list;objectName:"replayList";Layout.fillWidth:true;Layout.fillHeight:true;Layout.minimumHeight:100;clip:true
-                    model:filtered;spacing:5;cacheBuffer:500;boundsBehavior:Flickable.StopAtBounds
+                    readonly property var games:win.filtered
+                    model:positions;reuseItems:true;spacing:5;cacheBuffer:182;boundsBehavior:Flickable.StopAtBounds
                     ScrollBar.vertical:ScrollBar {width:7}
                     onCurrentIndexChanged:if(!win.changing && currentIndex>=0 && filtered[currentIndex] && filtered[currentIndex].path!==win.current.path)win.pick(filtered[currentIndex])
                     delegate:Rectangle {
                         id:row
-                        required property var modelData
                         required property int index
+                        // 复用时索引可短暂为 -1。仅在筛选与定位均结束后绑定最终录像，
+                        // 避免回收池和中间位置的卡片重复更新文字、缩略图及收藏状态。
+                        property bool pooled:false
+                        property var modelData:({picture:"",time:""})
+                        visible:index>=0 && !pooled
+                        function bindRow() {
+                            if(!win.changing && !pooled && index>=0 && index<win.filtered.length)
+                                modelData=win.filtered[index]
+                        }
+                        ListView.onPooled:pooled=true
+                        ListView.onReused:{pooled=false;bindRow()}
+                        Component.onCompleted:bindRow()
+                        onIndexChanged:bindRow()
+                        Connections {
+                            target:win
+                            function onChangingChanged() {if(!win.changing)row.bindRow()}
+                        }
                         width:list.width-8;height:86
                         property bool chosen:win.current.path===modelData.path
                         color:chosen?"#283979":hit.containsMouse?"#202e60":"#db101a3e"
@@ -253,14 +286,15 @@ ApplicationWindow {
                         Rectangle {height:parent.height-2;y:1;x:1;width:3;color:"#60dcff";visible:row.chosen}
                         RowLayout {
                             anchors.fill:parent;anchors.margins:8;spacing:11
-                            Image {Layout.preferredWidth:Math.min(112,row.width*.26);Layout.fillHeight:true;source:row.modelData.picture;fillMode:Image.PreserveAspectCrop;clip:true;asynchronous:true;sourceSize.width:240;mipmap:true}
+                            // 缩略图和详情使用相同解码尺寸，Qt 才能合并同一张大图的并发请求。
+                            Image {Layout.preferredWidth:Math.min(112,row.width*.26);Layout.fillHeight:true;source:row.modelData.picture;fillMode:Image.PreserveAspectCrop;clip:true;asynchronous:true;sourceSize.width:row.modelData.coverWidth || 1024;mipmap:true}
                             ColumnLayout {
                                 Layout.fillWidth:true;spacing:5
                                 RowLayout {
-                                    Text {text:win.mapName(row.modelData)||qsTranslate("ZPlayer","无法解析");Layout.fillWidth:true;elide:Text.ElideRight;color:"white";font.bold:true;font.pixelSize:16}
+                                    Text {renderType:Text.NativeRendering;text:win.mapName(row.modelData)||qsTranslate("ZPlayer","无法解析");Layout.fillWidth:true;elide:Text.ElideRight;color:"white";font.bold:true;font.pixelSize:16}
                                     Text {text:row.modelData.time;color:"#d7e7ff";font.family:"Consolas";font.pixelSize:14}
                                 }
-                                Text {text:(row.modelData.date||qsTranslate("ZPlayer","未知"))+"   "+(win.label(row.modelData.mode));color:"#b7c9ed";font.pixelSize:12}
+                                Text {renderType:Text.NativeRendering;text:(row.modelData.date||qsTranslate("ZPlayer","未知"))+"   "+(win.label(row.modelData.mode));color:"#b7c9ed";font.pixelSize:12}
                                 RowLayout {
                                     Text {text:row.modelData.version||qsTranslate("ZPlayer","未知");color:"#8ca9db";font.pixelSize:12}
                                     Text {text:row.modelData.error?qsTranslate("ZPlayer","读取失败"):win.label(row.modelData.state)||qsTranslate("ZPlayer","待校验");color:row.modelData.ready?"#67e2cb":"#c8b0ea";font.pixelSize:12}
@@ -280,13 +314,13 @@ ApplicationWindow {
                 Rectangle {
                     Layout.fillWidth:true;Layout.preferredHeight:Math.max(134,Math.min(224,win.height*.242))
                     color:"#0a1230";clip:true
-                    Image {anchors.fill:parent;source:win.current.picture||"";fillMode:Image.PreserveAspectCrop;asynchronous:true;mipmap:true}
+                    ReplayCover {id:cover;anchors.fill:parent;game:win.current;list:list;paused:win.versionPage || !win.visible}
                     Rectangle {anchors.fill:parent;gradient:Gradient {orientation:Gradient.Horizontal;GradientStop{position:0;color:"#ef060b2b"}GradientStop{position:.72;color:"#190d0c35"}}}
                     Rectangle {anchors.fill:parent;color:"transparent";border.color:"#7181cd"}
                     Column {
                         anchors.left:parent.left;anchors.leftMargin:26;anchors.verticalCenter:parent.verticalCenter;spacing:8
-                        Text {text:(win.label(win.current.region))+"    "+(win.label(win.current.mode));font.pixelSize:15;color:"#88e0ff";font.bold:true}
-                        Text {objectName:"mapTitle";text:win.mapName(win.current);width:parent.parent.width-52;elide:Text.ElideRight;fontSizeMode:Text.Fit;minimumPixelSize:22;font.pixelSize:34;font.bold:true;color:"white"}
+                        Text {renderType:Text.NativeRendering;text:(win.label(win.current.region))+"    "+(win.label(win.current.mode));font.pixelSize:15;color:"#88e0ff";font.bold:true}
+                        Text {objectName:"mapTitle";renderType:Text.NativeRendering;text:win.mapName(win.current);width:parent.parent.width-52;elide:Text.ElideRight;fontSizeMode:Text.Fit;minimumPixelSize:22;font.pixelSize:34;font.bold:true;color:"white"}
                         Text {text:(win.current.date||"")+"     "+(win.current.time||"")+"     "+(win.current.version||"");color:"#d7e6ff";font.pixelSize:14}
                         ListView {
                             id:tags;objectName:"favoriteTags"
@@ -303,7 +337,7 @@ ApplicationWindow {
                                 height:22;width:Math.min(178,caption.implicitWidth+18)
                                 color:"#da1a3260";border.color:"#648fcb";radius:4
                                 Text {id:caption;anchors.centerIn:parent;width:parent.width-14;elide:Text.ElideRight
-                                    textFormat:Text.PlainText;text:folders.titleFor(modelData);color:"#bcefff";font.pixelSize:12}
+                                    renderType:Text.NativeRendering;textFormat:Text.PlainText;text:folders.titleFor(modelData);color:"#bcefff";font.pixelSize:12}
                                 HoverHandler {id:tagHover}
                                 ToolTip.visible:tagHover.hovered && caption.truncated
                                 ToolTip.text:caption.text
@@ -320,7 +354,7 @@ ApplicationWindow {
                     Roster {Layout.fillHeight:true;Layout.fillWidth:true;Layout.preferredWidth:1;english:win.english;red:true;players:(win.current.players||[]).filter(p=>p.side===1);onInspect:p=>{win.player=p;stats.open()}}
                 }
                 RowLayout {
-                    Text {text:win.current.file||"";textFormat:Text.PlainText;Layout.fillWidth:true;elide:Text.ElideMiddle;color:"#b4c8ed";font.pixelSize:13}
+                    Text {renderType:Text.NativeRendering;text:win.current.file||"";textFormat:Text.PlainText;Layout.fillWidth:true;elide:Text.ElideMiddle;color:"#b4c8ed";font.pixelSize:13}
                     ActionBox {text:qsTranslate("ZPlayer","详细信息");onClicked:info.open()}
                     ActionBox {text:qsTranslate("ZPlayer","所在目录");picture:art+"storm_ui_glues_replaypanel_icon_showinfolder.png";onClicked:backend.locate(win.current.path)}
                 }

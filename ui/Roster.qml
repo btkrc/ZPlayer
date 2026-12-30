@@ -22,10 +22,12 @@ ColumnLayout {
         }
     }
     Repeater {
-        model:team.players
+        // 只在阵容人数变化时增减行，切换录像只更新对应位置的数据。
+        model:team.players.length
         delegate:Rectangle {
             id:entry
-            required property var modelData
+            required property int index
+            readonly property var modelData:team.players[index] || {}
             Layout.fillWidth:true;Layout.fillHeight:true;Layout.minimumHeight:43
             color:area.containsMouse?(team.red?"#54203f":"#183e75"):(team.red?"#d22d1736":"#d20c2041")
             border.width:1;border.color:area.containsMouse?team.tint:team.red?"#513052":"#203661"
@@ -34,16 +36,18 @@ ColumnLayout {
                 Rectangle {
                     Layout.preferredHeight:Math.min(62,entry.height-6);Layout.preferredWidth:height
                     color:team.red?"#60243d":"#1d447c";clip:true
-                    Image {anchors.fill:parent;source:entry.modelData.portrait;fillMode: Image.PreserveAspectCrop; asynchronous:true;mipmap:true}
+                    Image {anchors.fill:parent;source:entry.modelData.portrait || "";fillMode: Image.PreserveAspectCrop; asynchronous:true;mipmap:true;sourceSize.width:128}
                     Rectangle {anchors.fill:parent;color:"transparent";border.color:team.tint}
                 }
                 ColumnLayout {
                     Layout.fillWidth:true;spacing:1
-                    Text {Layout.fillWidth:true;elide:Text.ElideRight;textFormat:Text.PlainText;text:entry.modelData.name;color:"white";font.pixelSize:15;font.bold:true}
+                    // 大量不同昵称会触发距离场字形上传，阻塞渲染线程。静态标题保留默认抗锯齿。
+                    Text {renderType:Text.NativeRendering;Layout.fillWidth:true;elide:Text.ElideRight;textFormat:Text.PlainText;text:entry.modelData.name;color:"white";font.pixelSize:15;font.bold:true}
                     Item {
                         Layout.fillWidth:true;implicitHeight:heroName.implicitHeight;clip:true
                         Text {
                             id:heroName
+                            renderType:Text.NativeRendering
                             width:Math.min(implicitWidth,Math.max(0,parent.width-(level.visible?level.width+6:0)))
                             elide:Text.ElideRight;textFormat:Text.PlainText
                             text:(team.english?entry.modelData.heroEn:entry.modelData.heroZh) || entry.modelData.hero || qsTranslate("ZPlayer","未知英雄")
@@ -60,10 +64,11 @@ ColumnLayout {
                 }
                 Row {
                     Repeater {
-                        model:[entry.modelData.k,entry.modelData.d,entry.modelData.a]
+                        model:3
                         delegate: Text {
-                            required property var modelData
-                            text:modelData===null?"—":modelData;width:34;horizontalAlignment:Text.AlignHCenter;color:"#e4edff";font.pixelSize:15;font.family:"Consolas"
+                            required property int index
+                            readonly property var score:entry.modelData[["k","d","a"][index]]
+                            text:score==null?"—":score;width:34;horizontalAlignment:Text.AlignHCenter;color:"#e4edff";font.pixelSize:15;font.family:"Consolas"
                         }
                     }
                 }
