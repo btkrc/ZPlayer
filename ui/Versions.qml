@@ -73,19 +73,27 @@ RowLayout {
                 MouseArea {anchors.fill:parent;onClicked:page.host.ask(qsTranslate("ZPlayer","失败原因"),page.host.label(page.job.error),"","")}
             }
             Text {visible:!page.job;text:page.host.label(host.unionStatus);Layout.fillWidth:true;wrapMode:Text.Wrap;font.pixelSize:13;color:"#8edfdc"}
-            Text {visible:!page.job;text:ver.native?qsTranslate("ZPlayer","使用已组装客户端和本地地图播放。"):qsTranslate("ZPlayer","首次播放将自动组装并从本地地图库部署依赖。");Layout.fillWidth:true;wrapMode:Text.Wrap;color:"#a0b3d8";font.pixelSize:13}
+            Text {visible:!page.job;text:ver.checking?qsTranslate("ZPlayer","核对本地"):ver.canReactivate?qsTranslate("ZPlayer","重新登记后，可核算缺失资源并下载组装。"):ver.native?qsTranslate("ZPlayer","使用已组装客户端和本地地图播放。"):qsTranslate("ZPlayer","首次播放将自动组装并从本地地图库部署依赖。");Layout.fillWidth:true;wrapMode:Text.Wrap;color:"#a0b3d8";font.pixelSize:13}
             Item {Layout.fillHeight:true}
             RowLayout {
                 Layout.fillWidth:true
-                ActionBox {text:qsTranslate("ZPlayer","查看关联录像");Layout.fillWidth:true;enabled:!!ver.build;onClicked:host.filterVersion(ver.build)}
+                ActionBox {text:qsTranslate("ZPlayer","查看关联录像");Layout.fillWidth:true;enabled:!!ver.count;onClicked:host.filterVersion(ver.build)}
+                ActionBox {
+                    objectName:"reactivateVersionButton"
+                    visible:!!ver.canReactivate
+                    text:qsTranslate("ZPlayer","重新登记")
+                    Layout.fillWidth:true
+                    enabled:visible&&!host.busy&&!host.unionBusy&&!host.activeJob
+                    onClicked:backend.restore(ver.build,"reactivate")
+                }
                 ActionBox {text:qsTranslate("ZPlayer","登记本地增量");visible:!!ver.canRegister;Layout.fillWidth:true;enabled:visible&&!host.busy&&!host.unionBusy&&!host.activeJob
                     onClicked:host.ask(text,qsTranslate("ZPlayer","校验并登记本地资源，只从暴雪下载缺少的地图依赖。"),"register",ver.build)}
-                ActionBox {text:qsTranslate("ZPlayer","核算增量并复核");visible:!ver.native&&!ver.canRegister;Layout.fillWidth:true;enabled:!!ver.build&&!host.busy&&!host.unionBusy&&!host.activeJob
+                ActionBox {text:qsTranslate("ZPlayer","核算增量并复核");visible:!!ver.build&&!ver.checking&&!ver.native&&!ver.canRegister&&ver.state!=="未登记";Layout.fillWidth:true;enabled:!!ver.build&&!host.busy&&!host.unionBusy&&!host.activeJob
                     onClicked:backend.restore(ver.build,"check")}
             }
             RowLayout {
                 Layout.fillWidth:true
-                visible:!!ver.installed || ver.state==="待组装" || !!ver.managed || !!ver.canClean
+                visible:!!ver.installed || ver.state==="待组装" || !!ver.managed || !!ver.canClean || !!ver.canUnregister
                 ActionBox {
                     objectName:"verifyClientButton"
                     visible:!!ver.installed
@@ -111,6 +119,14 @@ RowLayout {
                     enabled:visible&&!host.busy&&!host.unionBusy&&!host.activeJob
                     Layout.fillWidth:true
                     onClicked:backend.restore(ver.build,"estimate-resources")
+                }
+                ActionBox {
+                    objectName:"unregisterVersionButton"
+                    visible:!!ver.canUnregister&&!ver.installed&&!ver.native&&!ver.canClean
+                    text:qsTranslate("ZPlayer","注销版本")
+                    Layout.fillWidth:true
+                    enabled:visible&&!host.busy&&!host.unionBusy&&!host.activeJob
+                    onClicked:backend.restore(ver.build,"estimate-unregister")
                 }
                 ActionBox {
                     objectName:"assembleClientButton"

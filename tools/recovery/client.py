@@ -1,6 +1,6 @@
 """按录像头部选择版本。所有输入均来自本机，播放不请求网络。"""
 from pathlib import Path
-import argparse,hashlib,os,sys,stat
+import argparse,hashlib,sys
 from scan import base,scan
 sys.path.insert(0,str(base/'src'))
 from zplayer import casc,playback,client_job
@@ -82,67 +82,18 @@ def play(build,path,job):
     job.update('启动原版离线观战',99)
     native_replay.replay(path,True,job)
 
-def safe_files(folder,build):
-    # 仅接受程序生成的独立目录和清单中的文件，不跟随链接或目录联接。
-    expected=client_job.CLIENTS/build
-    if folder!=expected or folder.resolve()!=expected or not folder.is_dir() or folder.lstat().st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
-        raise ValueError('客户端目录无效')
-    marker=folder/'.zplayer.json'
-    report=casc.load(casc.ROOT/'library'/f'{build}-integrity.json')
-    if not marker.is_file() or marker.is_symlink() or marker.stat().st_nlink>1:raise ValueError('缺少本程序的组装清单')
-    meta=casc.load(marker)
-    if meta.get('build')!=build or not report.get('root') or meta.get('root')!=report['root']:
-        raise ValueError('客户端标识与版本不符')
-    known=set(meta['files'])
-    # 引擎打开本地 CASC 时生成的共享内存文件。
-    known.add('HeroesData/data/shmem')
-    if not {'.build.info','engine.sha256','storage-check.json',f'Versions/Base{build}/HeroesOfTheStorm_x64.exe'}<=known:
-        raise ValueError('组装清单不完整')
-    files=[]
-    dirs=[]
-    def abort(exc):raise exc
-    for parent,names,leaves in os.walk(folder,topdown=True,followlinks=False,onerror=abort):
-        for name in names+leaves:
-            p=Path(parent)/name
-            info=p.lstat()
-            if info.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT or not p.resolve().is_relative_to(folder):
-                raise ValueError('目录存在链接，已取消清理')
-            if p.is_dir():
-                dirs.append(p)
-                continue
-            if p==marker:continue
-            rel=p.relative_to(folder).as_posix()
-            if (rel not in known or p.suffix.lower() in ('.stormreplay','.s2ma') or
-                info.st_nlink>1 or not (rel.startswith(('HeroesData/','Support64/','Versions/')) or
-                rel in ('.build.info','storage-check.json','engine.sha256'))):
-                raise ValueError('发现清单外文件或受保护的内容，已取消清理 '+rel)
-            files.append(p)
-    return files,dirs,marker
-
-def clean(build,job):
-    if build=='77692':raise ValueError('禁止清理基准客户端')
-    client_job.validate(build)
-    playback.ensure_idle()
-    folder=client_job.CLIENTS/build
-    files,dirs,marker=safe_files(folder,build)
-    job.update('清理独立客户端',5)
-    for i,p in enumerate(files):
-        if i%50==0:job.update('清理独立客户端',5+int(90*i/len(files)))
-        if p.resolve()!=p:raise ValueError('清理时路径发生变化')
-        p.unlink()
-    for p in reversed(dirs):p.rmdir()
-    marker.unlink()
-    folder.rmdir()
-
 def main():
     parser=argparse.ArgumentParser()
-    parser.add_argument('action',choices=['play','assemble','clean','estimate','uninstall','register','estimate-resources','purge'])
+    parser.add_argument('action',choices=['play','assemble','estimate','uninstall','register','estimate-resources','purge','estimate-unregister','unregister','reactivate'])
     parser.add_argument('--folder',type=Path)
     parser.add_argument('--confirmation')
     parser.add_argument('build')
     parser.add_argument('--replay',type=Path)
-    parser.add_argument('--confirm-clean',action='store_true')
     args=parser.parse_args()
+    if args.action=='estimate-unregister':
+        from registration import change
+        with exclusive():print(change(client_job.validate(args.build)))
+        return
     if args.action=='estimate-resources':
         from resource_cleanup import cleanup
         with exclusive():
@@ -165,10 +116,15 @@ def main():
         elif args.action=='uninstall' and args.confirmation:
             from native_uninstall import uninstall
             uninstall(args.build,args.confirmation,job.update)
+        elif args.action=='unregister' and args.confirmation:
+            from registration import change
+            change(args.build,args.confirmation,job.update)
+        elif args.action=='reactivate' and args.replay:
+            from registration import change
+            change(args.build,progress=job.update,replay=args.replay.resolve())
         elif args.action=='purge' and args.confirmation:
             from resource_cleanup import cleanup
             cleanup(client_job.validate(args.build),args.confirmation,job.update)
-        elif args.action=='clean' and args.confirm_clean:clean(args.build,job)
         else:raise ValueError('缺少录像路径或清理确认')
 
 if __name__=='__main__':main()

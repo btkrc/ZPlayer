@@ -1,7 +1,67 @@
-<?xml version='1.0' encoding='utf8'?>
+<?xml version='1.0' encoding='UTF-8'?>
 <TS version="2.1" language="en" sourcelanguage="zh_CN">
   <context>
     <name>ZPlayer</name>
+    <message>
+      <source>注销版本</source>
+      <translation>Unregister build</translation>
+    </message>
+    <message>
+      <source>未登记</source>
+      <translation>Not registered</translation>
+    </message>
+    <message>
+      <source>重新登记</source>
+      <translation>Register again</translation>
+    </message>
+    <message>
+      <source>重新登记后，可核算缺失资源并下载组装。</source>
+      <translation>Register again to check for missing resources, download them, and assemble this build.</translation>
+    </message>
+    <message>
+      <source>注销版本 %1？将移除登记、资源引用和校验记录，保留录像、收藏、备注和共享资源。有录像时可重新登记，否则该版本将从列表移除。</source>
+      <translation>Unregister build %1? This removes its registration, resource references, and verification records. Replays, favorites, notes, and shared resources are kept. You can register the build again if it has replays. Otherwise it will disappear from the list.</translation>
+    </message>
+    <message>
+      <source>核对版本引用</source>
+      <translation>Checking build references</translation>
+    </message>
+    <message>
+      <source>更新版本引用</source>
+      <translation>Updating build references</translation>
+    </message>
+    <message>
+      <source>注销完成</source>
+      <translation>Build unregistered</translation>
+    </message>
+    <message>
+      <source>重新登记完成</source>
+      <translation>Build registered again</translation>
+    </message>
+    <message>
+      <source>注销记录与计划不符</source>
+      <translation>Unregistration records do not match the resource plan.</translation>
+    </message>
+    <message>
+      <source>请先卸载客户端并清理全部可回收资源</source>
+      <translation>Uninstall the build and clear all reclaimable resources first.</translation>
+    </message>
+    <message>
+      <source>录像版本或 Root 不符</source>
+      <translation>The replay build or Root does not match.</translation>
+    </message>
+    <message>
+      <source>原计划备份不符</source>
+      <translation>The original plan backup does not match.</translation>
+    </message>
+    <message>
+      <source>登记版本不符</source>
+      <translation>The registered build does not match.</translation>
+    </message>
+    <message>
+      <source>增量版本表不符</source>
+      <translation>The incremental build list does not match.</translation>
+    </message>
     <message>
       <source>独占资源核算完成</source>
       <translation>Resource estimate ready</translation>

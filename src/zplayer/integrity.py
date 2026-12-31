@@ -14,18 +14,22 @@ def managed_pack(name):
 def _exclusive_masks(path,stamp,wal):
     # 列表刷新复用同一代账本的候选位图。确认时在独占锁内重新核对实际引用层。
     with closing(sqlite3.connect(path.as_uri()+'?mode=ro',uri=True,timeout=2)) as db:
-        return frozenset(mask for mask,p in db.execute("""select distinct mask,pack from verification
+        exclusive=frozenset(mask for mask,p in db.execute("""select distinct mask,pack from verification
             where state='valid' and mask>0 and (mask & (mask-1))=0 and pack like 'library/packs/%'""")
             if managed_pack(p))
+        cleaned=dict(db.execute("""select mask,count(*) from verification where state!='valid'
+            and state='missing' and pack is null and source='cleanup' and (mask & (mask-1))=0
+            group by mask"""))
+        return exclusive,cleaned
 
-def exclusive_masks(home):
-    """返回至少有一个已校验独占下载对象的版本位。"""
+def resource_masks(home):
+    """同时返回独占下载对象的版本位与已清理的缺口数量，读取失败时不放行。"""
     path=home/'library/objects.sqlite'
     try:
         stamp=signature(path)
-        return _exclusive_masks(path,stamp,signature(path.with_name('objects.sqlite-wal'))) if stamp else ()
+        return _exclusive_masks(path,stamp,signature(path.with_name('objects.sqlite-wal'))) if stamp else ((),{})
     except (sqlite3.Error,OSError):
-        return ()
+        return (),{}
 
 def signature(path):
     try:

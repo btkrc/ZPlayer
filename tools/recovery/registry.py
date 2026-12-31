@@ -23,12 +23,24 @@ head=lab/'head.json'
 sha=lambda data:hashlib.sha256(data).hexdigest()
 
 
+def targets_for_bits(meta):
+    """追加位按完整历史分配，注销最高位后也不能复用旧编号。"""
+    if not meta.get('inactive'):return meta['versions'].copy()
+    versions=read(reports/'base.json')['versions']
+    for d in meta.get('layers',[]):
+        info=read(reports/d/'meta.json')
+        versions[info['build']]=info['spec']
+    return versions
+
+
 def chain():
     """从账本固定的基础哈希逐代验证，返回版本表和增量引用段。"""
     base=ledger.checked_base()
     versions=base['versions'].copy()
+    reserved=targets_for_bits(base)
     installed=base.get('layers',[])
-    parent=installed[-1] if installed else sha((reports/'verification-plan.json').read_bytes())
+    original='base.json' if base.get('inactive') else 'verification-plan.json'
+    parent=installed[-1] if installed else sha((reports/original).read_bytes())
     layers=[(d,read(reports/d/'meta.json')) for d in installed]
     pending=read(head) if head.exists() else []
     check(pending[:len(installed)]==installed,'实验登记链与正式版本不一致')
@@ -38,8 +50,9 @@ def chain():
         raw=(folder/'meta.json').read_bytes()
         meta=json.loads(raw)
         b=meta['build']
-        check(sha(raw)==digest and meta['parent']==parent and b not in versions,'追加链损坏')
-        check(meta['spec']['bit']==append_bit(versions),'版本编号冲突')
+        check(sha(raw)==digest and meta['parent']==parent and b not in reserved,'追加链损坏')
+        check(meta['spec']['bit']==append_bit(reserved),'版本编号冲突')
+        reserved[b]=meta['spec']
         for name in ('refs.bin','added.bin'):
             check(sha((folder/name).read_bytes())==meta[name],'追加文件损坏')
         versions[b]=meta['spec']
@@ -51,7 +64,9 @@ def chain():
 def register(b):
     """只读解析已通过哈希约束的发行清单，原子发布一个追加段。"""
     versions,layers,parent=chain()
-    check(b not in versions and b.isdigit(),'版本已存在或无效')
+    reserved=targets_for_bits(read(reports/'verification-plan.json'))
+    reserved.update(versions)
+    check(b not in reserved and b.isdigit(),'版本已存在或无效')
     line=next(x.split('|') for x in (reports/'versions.txt').read_text().splitlines() if x.startswith('us|') and x.split('|')[4]==b)
     bc,cc=line[1:3]
     cfg=config(lab/bc,bc)
@@ -71,7 +86,7 @@ def register(b):
     c=bytes.fromhex(root)
     e=locate(c)[0].hex()
     keys=set(root_entries(decode((lab/e).read_bytes(),e,root)))
-    spec=dict(root=root,encoding=e,engine=engine,bit=append_bit(versions),rootObjects=len(keys))
+    spec=dict(root=root,encoding=e,engine=engine,bit=append_bit(reserved),rootObjects=len(keys))
     keys.update((c,bytes.fromhex(engine)))
     spec['planned']=len(keys)
     stage=lab/str(time.time_ns())
@@ -80,7 +95,7 @@ def register(b):
         for key in sorted(keys):out.write(key)
     old=native.state()
     native.validate(old)
-    native.audit(native.data,old['versions'])
+    native.audit(native.data,old['versions'],reports=reports,shared_host=True)
     mask=sum(versions[v]['bit'] for v in old['versions'])
     delta=keys.copy()
     for k,m,*_ in fmt.iter_unpack(plan.read_bytes()):

@@ -12,7 +12,8 @@ from pathlib import Path
 from contextlib import closing
 
 from dual_casc import home, lab, data, client, reports, check, put, snapshot, md, verified, pack
-from dual_test import audit, digest, ensure_idle
+from dual_test import audit, digest
+from zplayer.playback import ensure_idle
 from recover import decode
 
 history = lab/'increments'
@@ -365,5 +366,3 @@ if __name__=='__main__':
         lock.seek(0)
         msvcrt.locking(lock.fileno(),msvcrt.LK_NBLCK,1)
         run(args)
-
-

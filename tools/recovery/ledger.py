@@ -10,16 +10,23 @@ from zplayer.integrity import signature
 def checked_targets(meta):
     """原版本仍按发行清单核对，追加段还须同时匹配账本固定的摘要及父链。"""
     expected=targets()
-    if meta.get('layers'):
+    inactive=set(meta.get('inactive',[]))
+    if meta.get('layers') or inactive:
         with closing(sqlite3.connect((lib/'objects.sqlite').as_uri()+'?mode=ro',uri=True)) as db:
-            fixed=dict(db.execute('select build,digest from verification_layers'))
-        check(set(fixed.values())==set(meta['layers']),'追加层与账本不符')
+            fixed=dict(db.execute('select build,digest from verification_layers')) if meta.get('layers') else {}
+            if inactive:
+                archive=dict(db.execute('select build,digest from verification_archive'))
+                check(archive.keys()==inactive and not inactive.intersection(fixed),'注销记录与计划不符')
+                fixed.update({b:d for b,d in archive.items() if d})
+        check(set(fixed.values())==set(meta.get('layers',[])),'追加层与账本不符')
         for b,digest in fixed.items():
             check(b not in expected and len(digest)==64 and all(c in '0123456789abcdef' for c in digest),'追加标识无效')
             segment=read(reports/digest/'meta.json')
             check(segment['build']==b,'登记版本不符')
             expected[b]=segment['spec']
         for _ in records(reports,meta):pass
+        check(inactive<=expected.keys(),'注销记录与计划不符')
+        for b in inactive:del expected[b]
     return expected
 
 def checked_base():
@@ -274,10 +281,13 @@ def main():
         msvcrt.locking(lock.fileno(),msvcrt.LK_NBLCK,1)
         schema(db)
         db.execute('begin immediate')
+        # 核对期间可能有另一个进程完成注销。取得写锁后再确认所用的计划。
+        check(read(reports/'verification-plan.json')==meta,'版本引用计划不一致')
         old=db.execute('select plan from verification_meta where id=1').fetchone()
         if old:
             check(old[0]==meta['sha256'],'版本引用表已改变，不能自动沿用旧记录')
         else:
+            check(not meta.get('inactive') and not meta.get('layers'),'账本摘要不符')
             print('正在关联历史复核证据',flush=True)
             bootstrap(db,meta)
         invalidate(db)

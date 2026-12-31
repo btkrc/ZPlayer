@@ -1,19 +1,18 @@
 """本机只读录像测试。部署、清理与故障模拟全部使用临时目录。"""
-import sys,json,tempfile,hashlib,sqlite3,unittest
+import sys,json,tempfile,hashlib,sqlite3,unittest,io,threading
 from pathlib import Path
 from unittest.mock import patch,Mock
-from contextlib import closing
+from contextlib import closing,nullcontext
 ROOT=Path(__file__).resolve().parents[1]
 sys.path[:0]=[str(ROOT/'src'),str(ROOT/'tools/recovery')]
 from zplayer import client_job,casc,playback,map_store
-import client,assemble
+import client,assemble,download
 
 class Client(unittest.TestCase):
     def setUp(self):
         t=tempfile.TemporaryDirectory()
         self.addCleanup(t.cleanup)
         self.base=Path(t.name).resolve()
-        self.enterContext(patch.object(client_job,'CLIENTS',self.base/'clients'))
         self.enterContext(patch.object(client_job,'JOBS',self.base/'jobs'))
         self.enterContext(patch.object(casc,'SHARED',self.base/'cache'))
         self.enterContext(patch.object(playback,'ensure_idle'))
@@ -41,7 +40,7 @@ class Client(unittest.TestCase):
         from zplayer import integrity
         report=casc.load(ROOT/'library/86938-integrity.json')
         with patch.object(integrity,'status',return_value=({'86938':report},{})),patch.object(client.native,'prepare',return_value=None) as prep:
-            client.assemble('86938',Mock())
+            client._assemble_locked('86938',Mock())
             prep.assert_called_once()
 
     def test_map_conflict(self):
@@ -53,40 +52,47 @@ class Client(unittest.TestCase):
         with self.assertRaises(ValueError):casc.maps(game,True)
         self.assertEqual(path.read_bytes(),b'bad')
 
-    def client_folder(self):
-        p=client_job.CLIENTS/'65006'
-        files=['.build.info','storage-check.json','engine.sha256','Versions/Base65006/HeroesOfTheStorm_x64.exe','HeroesData/data/data.000']
-        for name in files:
-            (p/name).parent.mkdir(parents=True,exist_ok=True)
-            (p/name).write_bytes(b'test')
-        root=casc.load(ROOT/'library/65006-integrity.json')['root']
-        (p/'.zplayer.json').write_text(json.dumps(dict(build='65006',root=root,files=files)))
-        return p
-
-    def test_cleanup_guards(self):
-        p=self.client_folder()
-        for b in ['77692','../65006','65006.work','0','']:
-            with self.assertRaises(ValueError):client.clean(b,Mock())
-        extra=p/'original.StormReplay'
-        extra.write_bytes(b'keep')
-        with self.assertRaises(ValueError):client.clean('65006',Mock())
-        self.assertTrue((p/'engine.sha256').is_file())
-        self.assertEqual(extra.read_bytes(),b'keep')
-
-    def test_cleanup(self):
-        p=self.client_folder()
-        (p/'HeroesData/data/shmem').write_bytes(b'cache')
-        outside=self.base/'original.StormReplay'
-        outside.write_bytes(b'keep')
-        client.clean('65006',Mock())
-        self.assertFalse(p.exists())
-        self.assertEqual(outside.read_bytes(),b'keep')
-
     def test_reject_corrupt_object(self):
         p=self.base/'bad.pack'
         p.write_bytes(b'not BLTE')
         with patch.object(assemble,'home',self.base):
             with self.assertRaises(ValueError):assemble.read_group([(bytes(16),bytes(16),p.name,0,8)])
+
+    def test_resume_verify_and_pack(self):
+        """用本地响应模拟断点续传、坏包换源、入库及组装器回读。"""
+        lib=self.base/'library'
+        stop=threading.Event()
+        self.enterContext(patch.multiple(download,home=self.base,lib=lib,packs=lib/'packs',
+                                         received=0,stop=stop))
+        self.enterContext(patch.object(stop,'wait',return_value=False))
+        db=self.enterContext(closing(download.connect()))
+        raw=b'BLTE'+bytes(4)+b'Ntest'
+        c,e=hashlib.md5(b'test').digest(),hashlib.md5(raw).digest()
+        row=('ab'*16,100,len(raw),c,e)
+        job,=download.split([row],set())
+        download.partial(job).write_bytes(raw[:4])
+        self.assertEqual(download.remaining(job),len(raw)-4)
+        requests=[]
+        def response(cmd,**kwargs):
+            span=cmd[cmd.index('--range')+1]
+            requests.append((cmd[-1],span))
+            data=raw[4:-1]+b'X' if len(requests)==1 else raw
+            header=f'HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {span}/200\r\n\r\n'
+            proc=Mock(stdout=io.BytesIO(header.encode()+data))
+            proc.wait.return_value=proc.poll.return_value=0
+            return nullcontext(proc)
+        with patch.object(download.subprocess,'Popen',side_effect=response):
+            path=download.download(job)
+        self.assertEqual([span for _,span in requests],['104-112','100-112'])
+        self.assertNotEqual(requests[0][0],requests[1][0])
+        download.commit(db,path,job)
+        rows=list(db.execute('select ckey,ekey,pack,pos,size from objects'))
+        self.assertEqual(list(assemble.verified(rows,base=self.base)),[(c,e,raw)])
+        self.assertFalse(download.split([row],download.audit(db,[row])))
+
+    def test_invalid_job(self):
+        for b in ['../65006','65006.work','0','']:
+            with self.assertRaises(ValueError):client_job.validate(b)
 
     def test_error_snapshot(self):
         with self.assertRaises(ValueError):

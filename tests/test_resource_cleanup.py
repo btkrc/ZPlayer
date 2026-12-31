@@ -15,6 +15,7 @@ import resource_cleanup as clean
 import download
 import ledger
 import registry_import
+import registration as reg
 import verification_plan as plan
 from zplayer import integrity,casc
 
@@ -29,7 +30,7 @@ class ResourceCleanup(unittest.TestCase):
         self.reports.mkdir(parents=True)
         binary=self.reports/'verification.bin'
         self.old=dict(versions=[],generation='test')
-        for module in (clean,ledger):
+        for module in (clean,ledger,reg):
             self.enterContext(patch.multiple(module,home=self.home,lib=self.lib,reports=self.reports))
         self.enterContext(patch.object(ledger,'plan',binary))
         self.enterContext(patch.object(plan,'reports',self.reports))
@@ -76,6 +77,8 @@ class ResourceCleanup(unittest.TestCase):
         versions['98858']['planned']=2
         self.meta=dict(versions=versions,sha256=hashlib.sha256(binary.read_bytes()).hexdigest())
         download.save(self.reports/'verification-plan.json',self.meta)
+        download.save(self.reports/'scan.json',dict(builds={
+            b:dict(version=b,variants=[dict(root=v['root'])]) for b,v in versions.items()}))
         self.before=ledger.summarize(self.db,self.meta)
         self.db.execute('insert into verification_meta values(1,?,?)',(self.meta['sha256'],json.dumps(self.before)))
         self.db.commit()
@@ -192,3 +195,99 @@ class ResourceCleanup(unittest.TestCase):
         self.assertEqual(set(self.orig),set(self.packs.iterdir()))
         self.assertEqual(ledger.read_summary(self.db),self.before)
         self.assertFalse(integrity.status(self.home)[1])
+
+    def unregister(self,b):
+        reg.change(b,reg.change(b),lambda *_:None)
+
+    def test_unregister_and_reactivate(self):
+        for build in ['98858','77692']:
+            self.purge(build)
+            self.assertTrue(self.item(build)['canUnregister'])
+            before=ledger.read_summary(self.db)
+            original=self.db.execute('select * from objects order by ckey').fetchall()
+            stamp=self.db.execute('select checked_ns,source from verification where ckey=?',(self.keys[1],)).fetchone()
+            self.unregister(build)
+            active=ledger.read(self.reports/'verification-plan.json')
+            self.assertNotIn(build,active['versions'])
+            self.assertNotIn(build,ledger.read(self.reports/'scan.json')['builds'])
+            self.assertEqual(set(ledger.checked_targets(active)),set(before)-{build})
+            self.assertEqual(ledger.read_summary(self.db),{b:v for b,v in before.items() if b!=build})
+            bit=before[build]['bit']
+            self.assertTrue(all(not m&bit for _,m,*_ in plan.records(self.reports,active)))
+            for table in ('verification','verification_packages'):
+                self.assertFalse(self.db.execute('select 1 from '+table+' where mask & ?',(bit,)).fetchone())
+            self.assertEqual(self.db.execute('select * from objects order by ckey').fetchall(),original)
+            self.assertEqual(self.db.execute('select checked_ns,source from verification where ckey=?',(self.keys[1],)).fetchone(),stamp)
+            self.assertEqual((self.lib/f'{build}-integrity.json').exists(),build=='77692')
+            self.assertNotIn(build,{r['build'] for r in casc.version_rows([])})
+            game=dict(build=build,version=build,root=before[build]['root'])
+            current=(ledger.read_summary(self.db),{},())
+            item=casc.inventory([game],current,{})[build]
+            self.assertEqual(item['state'],'未登记')
+            self.assertTrue(item['canReactivate'])
+            self.assertFalse(item['canLaunch'])
+            with patch.object(reg,'scan',return_value=dict(game,root='bad')),self.assertRaises(ValueError):
+                reg.change(build,progress=lambda *_:None,replay='sample')
+            with patch.object(reg,'scan',return_value=game):
+                reg.change(build,progress=lambda *_:None,replay='sample')
+            self.assertEqual(ledger.read_summary(self.db),before)
+            self.assertEqual(ledger.read(self.reports/'verification-plan.json'),self.meta)
+            self.assertEqual(self.item(build)['state'],'缺少资源')
+            jobs=ledger.missing_jobs(self.db,bit,self.meta['sha256'])
+            self.assertEqual(sum(len(job[3]) for job in jobs),before[build]['missing'])
+
+    def test_unregister_guards(self):
+        with self.assertRaises(ValueError):reg.change('98858')
+        self.purge('98858')
+        token=reg.change('98858')
+        self.old['versions']=['98858']
+        with self.assertRaises(ValueError):reg.change('98858')
+        self.old.update(versions=[],generation='changed')
+        with self.assertRaises(ValueError):reg.change('98858',token,lambda *_:None)
+        self.db.execute("update verification set source='' where state='missing'")
+        self.db.commit()
+        self.assertFalse(self.item('98858')['canUnregister'])
+        with self.assertRaises(ValueError):reg.change('98858')
+
+    def test_reactivate_download_and_assembly_plan(self):
+        b='98858'
+        self.purge(b)
+        retained=ledger.read_summary(self.db)['77692']
+        self.unregister(b)
+        with patch.object(reg,'scan',return_value=dict(build=b,version=b,root='b')):
+            reg.change(b,progress=lambda *_:None,replay='sample')
+        jobs=ledger.missing_jobs(self.db,2,self.meta['sha256'])
+        self.assertEqual(len(jobs),1)
+        job=jobs[0]
+        part=download.partial(job)
+        part.write_bytes(self.raw[self.keys[2]])
+        download.commit(self.db,part,job)
+        ledger.invalidate(self.db)
+        self.assertEqual(ledger.supplement(self.db,2,1),1)
+        result=ledger.summarize(self.db,self.meta)
+        self.assertEqual(result['77692'],retained)
+        self.db.execute('update verification_meta set summary=?',(json.dumps(result),))
+        self.db.commit()
+        ledger.publish(self.db,self.meta,result,1)
+        self.assertEqual(self.item(b)['state'],'待组装')
+        _,added=reg.native.union([b],dict(versions=['77692']))
+        self.assertEqual(set(added),{self.keys[2]})
+
+    def test_unregister_rollback(self):
+        self.purge('98858')
+        paths=[self.reports/n for n in ('verification-plan.json','scan.json','verification-summary.json')]
+        paths.append(self.lib/'98858-integrity.json')
+        previous={p:p.read_bytes() for p in paths}
+        before=ledger.read_summary(self.db)
+        rows=self.db.execute('select * from verification').fetchall()
+        save=download.save
+        def fail(path,value):
+            if path==paths[0]:raise OSError('模拟发布失败')
+            save(path,value)
+        with patch.object(download,'save',side_effect=fail),self.assertRaises(OSError):
+            self.unregister('98858')
+        self.assertEqual(before,ledger.read_summary(self.db))
+        self.assertEqual(rows,self.db.execute('select * from verification').fetchall())
+        self.assertFalse((self.reports/'base.json').exists())
+        self.assertEqual(previous,{p:p.read_bytes() for p in paths})
+        self.assertTrue(self.item('98858')['canUnregister'])

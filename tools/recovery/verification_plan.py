@@ -22,7 +22,7 @@ def records(directory,meta):
     """流式合并只读引用层，不生成或改写全量计划。每层都必须匹配父摘要和分配位。"""
     raw=(directory/'verification.bin').read_bytes()
     check(hashlib.sha256(raw).hexdigest()==meta['sha256'],'对象清单摘要不符')
-    if 'layers' not in meta:
+    if not meta.get('layers') and not meta.get('inactive'):
         yield from fmt.iter_unpack(raw)
         return
     base=(directory/'base.json').read_bytes()
@@ -32,7 +32,7 @@ def records(directory,meta):
     versions=initial['versions'].copy()
     refs={}
     additions=[]
-    for digest in meta['layers']:
+    for digest in meta.get('layers',[]):
         check(len(digest)==64 and all(ch in '0123456789abcdef' for ch in digest),'增量摘要无效')
         segment=directory/digest
         data=(segment/'meta.json').read_bytes()
@@ -51,12 +51,16 @@ def records(directory,meta):
             check(not refs.get(k,0)&bit,'版本内重复对象')
             refs[k]=refs.get(k,0)|bit
         additions.append(extra)
-    check(versions==meta['versions'],'增量版本表不符')
+    # 先完整验证不可改写的父链，再投影到当前登记集合。注销不能使后继层重排或复用旧位。
+    inactive=set(meta.get('inactive',[]))
+    check(inactive<=versions.keys() and len(inactive)==len(meta.get('inactive',[]))
+          and {b:v for b,v in versions.items() if b not in inactive}==meta['versions'],'增量版本表不符')
+    active=sum(v['bit'] for v in meta['versions'].values())
     for segment in [raw,*additions]:
         for c,m,*row in fmt.iter_unpack(segment):
             mask=refs.pop(c,0)
             if segment is not raw:check(mask&m,'增量对象无引用')
-            yield c,m|mask,*row
+            if (m|mask)&active:yield c,(m|mask)&active,*row
     check(not refs,'引用了未登记对象')
 
 def read(path):

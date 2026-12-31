@@ -137,15 +137,28 @@ def snapshot():
         paths.extend([NATIVE/(build+'.info'),CLIENT/f'Versions/Base{build}/HeroesOfTheStorm_x64.exe'])
     return reports,dirty,tuple((str(p),signature(p)) for p in paths)+(('zhCN',locale_cn.configured()),)
 
-def inventory(games,current=None,marks=None):
+def version_rows(games):
+    """版本管理还需列出当前目录没有录像的已登记版本，以便卸载、清理和注销。"""
+    rows=list(games)
+    seen={str(g.get('build')) for g in rows}
+    scans=load(REPORTS/'scan.json').get('builds',{})
+    for b,spec in load(REPORTS/'verification-plan.json').get('versions',{}).items():
+        if b not in seen:
+            rows.append(dict(build=b,version=scans.get(b,{}).get('version',b),root=spec['root'],empty=True))
+    return rows
+
+
+def inventory(games,current=None,marks=None,*,parallel=False):
+    """按版本核对资源和原版引擎。冷启动允许并行，校验依据和缓存键保持一致。"""
     if marks is None:
         from .database import verified_clients
         marks=verified_clients()
     from .progress import percent
-    from .integrity import stage,exclusive_masks
+    from .integrity import stage,resource_masks
     records,dirty,_=current or snapshot()
     from .integrity import signature
-    plan=load(REPORTS/'verification-plan.json').get('versions',{})
+    meta=load(REPORTS/'verification-plan.json')
+    plan=meta.get('versions',{})
     scans=load(REPORTS/'scan.json').get('builds',{})
     engines=load(REPORTS/'engines.json')
     survey=load(REPORTS/'survey.json')
@@ -153,41 +166,56 @@ def inventory(games,current=None,marks=None):
     try:shared_size=native_size(index)
     except (OSError,ValueError,IndexError):shared_size=0
     chinese=locale_cn.configured()
-    candidates=exclusive_masks(ROOT) if records else ()
+
+    def native_report(g):
+        b=str(g['build'])
+        spec=plan.get(b,{})
+        instance=''
+        try:
+            scan=scans[b]
+            root=spec['root']
+            info=(NATIVE/(b+'.info')).read_bytes()
+            if not shared_size or g.get('root')!=root or scan['version']!=info.decode().splitlines()[1].split('|')[11] or not any(
+                    v['root']==root for v in scan['variants']):
+                raise ValueError('版本不一致')
+            exe=CLIENT/f'Versions/Base{b}/HeroesOfTheStorm_x64.exe'
+            if file_hash(exe,signature(exe),'md5')!=spec['engine']:
+                raise ValueError('引擎摘要异常')
+            tagged=locale_cn.chinese_tags(info)
+            instance=client_instance(b,root)
+        except (OSError,ValueError,IndexError,KeyError,TypeError):
+            pass
+        installed=bool(instance)
+        ready=installed and marks.get(b)==instance
+        return dict(build=b,version=g['version'],ready=ready,instance=instance,
+            installed=installed,canLaunch=installed,managed=False,native=True,
+            state=('可播放' if ready else '待播放验证') if installed else '异常',
+            locale=('待核对' if not installed else '中文标签异常' if not tagged else
+                    '文本及语音设为简中' if chinese else '播放时配置中文'),
+            disk=f'{shared_size/2**30:.2f} GiB',shared='100.00%' if installed else '异常',
+            integrity='归档基准及索引通过' if installed else '检查失败',
+            engine='引擎哈希通过' if installed else '客户端检查失败')
+
+    # 独占资源仅影响未组装版本的清理入口，全部已组装时不必扫描共享库引用表。
+    candidates=None
     result={}
+    native=[]
     for g in games:
         if not g.get('build'):continue
         b=str(g['build'])
         if b in result:
             result[b]['count']+=1
             continue
+        count=0 if g.get('empty') else 1
+        if b in meta.get('inactive',[]):
+            result[b]=dict(build=b,version=g['version'],count=count,state='未登记',ready=False,
+                canReactivate=bool(shared_size and (ROOT/'library/objects.sqlite').is_file()),
+                canLaunch=False,installed=False,native=False,managed=False,instance='',
+                shared='未登记',integrity='未登记',engine='未登记',locale='组装时配置中文',disk='未组装')
+            continue
         if b in index.get('versions',[]):
-            spec=plan.get(b,{})
-            instance=''
-            try:
-                scan=scans[b]
-                root=spec['root']
-                info=(NATIVE/(b+'.info')).read_bytes()
-                if not shared_size or g.get('root')!=root or scan['version']!=info.decode().splitlines()[1].split('|')[11] or not any(
-                        v['root']==root for v in scan['variants']):
-                    raise ValueError('版本不一致')
-                exe=CLIENT/f'Versions/Base{b}/HeroesOfTheStorm_x64.exe'
-                if file_hash(exe,signature(exe),'md5')!=spec['engine']:
-                    raise ValueError('引擎摘要异常')
-                tagged=locale_cn.chinese_tags(info)
-                instance=client_instance(b,root)
-            except (OSError,ValueError,IndexError,KeyError,TypeError):
-                pass
-            installed=bool(instance)
-            ready=installed and marks.get(b)==instance
-            result[b]=dict(build=b,version=g['version'],count=1,ready=ready,instance=instance,
-                installed=installed,canLaunch=installed,managed=False,native=True,
-                state=('可播放' if ready else '待播放验证') if installed else '异常',
-                locale=('待核对' if not installed else '中文标签异常' if not tagged else
-                        '文本及语音设为简中' if chinese else '播放时配置中文'),
-                disk=f'{shared_size/2**30:.2f} GiB',shared='100.00%' if installed else '异常',
-                integrity='归档基准及索引通过' if installed else '检查失败',
-                engine='引擎哈希通过' if installed else '客户端检查失败')
+            result[b]=dict(count=count)
+            native.append(g)
             continue
         engine=plan.get(b,{}).get('engine') or engines.get(b,{}).get('ckey')
         record=records.get(b,{})
@@ -207,12 +235,28 @@ def inventory(games,current=None,marks=None):
         engineState=record.get('engineState') if record.get('engine')==engine and 'engine' not in flags else None
         engineText={'valid':'引擎哈希通过','corrupt':'引擎损坏','missing':'缺少引擎'}.get(engineState,'引擎待校验')
         candidate=load(DATA/'registry-lab'/f'{b}-download-integrity.json') if b not in plan and b.isdigit() else {}
-        result[b]=dict(build=b,version=g['version'],count=1,state=state,ready=state=='可播放',
+        if candidates is None:
+            candidates,cleaned=resource_masks(ROOT) if records else ((),{})
+        bit=record.get('bit')
+        eligible=bool(shared_size and not flags and b in plan and bit==plan[b]['bit']
+                      and record.get('root')==root)
+        result[b]=dict(build=b,version=g['version'],count=count,state=state,ready=state=='可播放',
             canRegister=bool(root and candidate.get('root')==root and candidate.get('version')==g['version']),
             canLaunch=state in ('可播放','待播放验证','待组装'),managed=False,
             instance='',installed=False,native=False,
-            canClean=bool(shared_size and not flags and b in plan and record.get('bit') in candidates
-                          and record['bit']==plan[b]['bit'] and record.get('root')==root),
+            canClean=eligible and bit in candidates,
+            canUnregister=bool(eligible and bit not in candidates and record.get('missing')
+                and not record.get('pending') and not record.get('corrupt')
+                and cleaned.get(bit)==record['missing']),
             locale='组装时配置中文',disk='未组装',
             integrity=integrity,shared=shared,engine=engineText)
+    # 每个版本仅排队一次。限制并发，避免大量引擎文件同时争用磁盘。
+    if parallel and len(native)>1:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            reports=list(pool.map(native_report,native))
+    else:
+        reports=map(native_report,native)
+    for report in reports:
+        result[report['build']].update(report)
     return result

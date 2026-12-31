@@ -160,7 +160,15 @@ def _publish(db, files, backup):
     download.save(backup/'changes.json',[str(p.relative_to(home)) for p in files])
     try:
         for path,value in files.items():
-            download.save(path,value)
+            if value is None:
+                # 已有文件已复制到本次历史快照，失败时与其他报告一起恢复。
+                if not path.exists():continue
+                path.unlink()
+            elif isinstance(value,bytes):
+                tmp=path.with_suffix('.new')
+                with tmp.open('xb') as out:out.write(value)
+                tmp.replace(path)
+            else:download.save(path,value)
             changed.append(path)
         db.commit()
     except BaseException:
@@ -202,7 +210,7 @@ def import_local(b, folder, job):
         job.update('核对联合索引',50)
         native.audit(native.data,state['versions'],reports=reports,shared_host=True)
         meta = dict(base,versions=versions,layers=[d for d,_ in layers])
-        if not base.get('layers'):
+        if not base.get('layers') and not base.get('inactive'):
             baseline = reports/'base.json'
             if not baseline.exists():
                 shutil.copyfile(plan_file,baseline)

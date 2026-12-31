@@ -39,12 +39,26 @@ class NativeRemoval(unittest.TestCase):
             with f.open('ab') as stream:stream.truncate(2097152)
         n.write(n.current,dict(versions=list(versions),files=n.snapshot(),generation='old'))
 
+    def test_unknown_files_block_removal(self):
+        token,*_=remove.estimate('80000')
+        folder=n.client/'Versions/Base80000'
+        replay=folder/'original.StormReplay'
+        replay.write_bytes(b'keep')
+        with self.assertRaises(ValueError):
+            remove.uninstall('80000',token,lambda *_:None)
+        self.assertEqual(replay.read_bytes(),b'keep')
+        self.assertTrue((folder/'HeroesOfTheStorm_x64.exe').is_file())
+        n.validate(n.state())
+
     def test_commit(self):
+        outside=self.root/'original.StormReplay'
+        outside.write_bytes(b'keep')
         token,size,*_=remove.estimate('80000')
         self.assertEqual(size,39)
         with patch.object(n,'audit'):
             remove.uninstall('80000',token,lambda *_:None)
         n.validate(n.state())
+        self.assertEqual(outside.read_bytes(),b'keep')
         self.assertEqual(n.state()['versions'],['70000'])
         self.assertEqual((n.data/'data.000').stat().st_size,68)
         self.assertEqual({r[:9] for bucket in n.indexes() for r in bucket},{self.keys[i][:9] for i in [0,2]})
@@ -84,3 +98,36 @@ class NativeRemoval(unittest.TestCase):
         self.assertEqual([r[1] for r in vp.records(self.root,meta)],[1,2,7])
         (directory/'refs.bin').write_bytes(self.keys[1])
         with self.assertRaises(ValueError):list(vp.records(self.root,meta))
+
+    def test_inactive_layer_keeps_successors_and_original_bits(self):
+        """注销中间增量后，其新增对象仍可能由后继版本使用，父链也仍须通过验证。"""
+        import registry
+        plan=self.root/'verification-plan.json'
+        raw=plan.read_bytes()
+        meta=json.loads(raw)
+        (self.root/'base.json').write_bytes(raw)
+        parent=hashlib.sha256(raw).hexdigest()
+        meta['layers']=[]
+        key=b'X'*16
+        for b,bit in [('90000',4),('91000',8)]:
+            refs=self.keys[0]+key
+            additions=vp.fmt.pack(key,bit,key,4,key,0,0) if bit==4 else b''
+            spec=dict(planned=2,bit=bit)
+            info=dict(build=b,spec=spec,parent=parent)
+            info['refs.bin']=hashlib.sha256(refs).hexdigest()
+            info['added.bin']=hashlib.sha256(additions).hexdigest()
+            raw=json.dumps(info).encode()
+            parent=hashlib.sha256(raw).hexdigest()
+            for name,buf in [('meta.json',raw),('refs.bin',refs),('added.bin',additions)]:
+                n.put(self.root/parent/name,buf)
+            meta['layers'].append(parent)
+            meta['versions'][b]=spec
+        for removed in ('70000','90000','91000'):
+            reduced=dict(meta,inactive=[removed],versions={b:s for b,s in meta['versions'].items() if b!=removed})
+            active={c:m for c,m,*_ in vp.records(self.root,reduced)}
+            self.assertEqual(active[key],12 & ~meta['versions'][removed]['bit'])
+            self.assertEqual(active[self.keys[0]],13 & ~meta['versions'][removed]['bit'])
+            with patch.object(registry,'reports',self.root):
+                self.assertEqual(vp.append_bit(registry.targets_for_bits(reduced)),16)
+        (self.root/parent/'refs.bin').write_bytes(b'broken')
+        with self.assertRaises(ValueError):list(vp.records(self.root,reduced))

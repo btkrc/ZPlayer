@@ -2,7 +2,13 @@
 
 ### Added
 
+- Unregister a build after uninstalling it and clearing its exclusive downloads. After confirmation, ZPlayer removes the build's active references and verification records while preserving shared resources, replays, favorites, and notes. Builds with replays in the current folder appear as **Not registered** and can be registered again. Others disappear from the list.
 - Clear downloaded resources exclusive to an unassembled build from the Builds page. Review the object count and estimated space savings before confirming. ZPlayer keeps the build registered, preserves resources referenced by other builds, and updates coverage so you can download the missing files and reassemble later.
+
+### Changed
+
+- Retired the standalone client launchers and experimental recovery scripts. Shared CASC assembly, offline playback, and backup restoration now use the same maintained tools. The Builds page checks the shared library lock and current verification summary without requiring an old batch download log.
+- Browse replays, view map previews, and edit notes while ZPlayer checks historical clients in the background. Startup now verifies up to two engines at a time and skips the resource cleanup scan when all listed builds are already assembled. Playback remains disabled until the checks finish.
 
 ## [v1.2.0]
 

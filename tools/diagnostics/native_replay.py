@@ -7,7 +7,10 @@ from contextlib import closing
 from pathlib import Path
 from native_increment import state,validate,pending
 from dual_casc import home,lab,client,reports,check,put,md
-from dual_test import digest,ensure_idle,scan,maps
+from dual_test import digest
+from scan import scan
+from zplayer.casc import maps
+from zplayer.playback import ensure_idle
 from zplayer.replays import read_header
 from zplayer import launch_profile, playback
 from zplayer.locale_cn import variables,configured,chinese_tags

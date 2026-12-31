@@ -5,12 +5,11 @@ import json,msvcrt,os,re,time
 
 ROOT=Path(__file__).resolve().parents[2]
 JOBS=ROOT/'runtime/jobs'
-CLIENTS=ROOT/'runtime/clients'
 
 def validate(build):
     if not re.fullmatch('[1-9][0-9]{3,7}',str(build)):
         raise ValueError('非法版本号')
-    if CLIENTS.resolve()!=CLIENTS or getattr(CLIENTS,'is_junction',lambda:False)():raise ValueError('客户端根目录指向外部路径')
+    if JOBS.resolve()!=JOBS or JOBS.is_junction():raise ValueError('任务目录指向外部路径')
     return str(build)
 
 class Job:

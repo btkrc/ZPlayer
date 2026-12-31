@@ -30,6 +30,7 @@ ApplicationWindow {
     property bool versionPage:false
     FavoriteMenu {id:folders;host:win}
     property bool onlyReady:false
+    property bool checkingClients:false
     property bool busy:false
     property bool desc:true
     property string directory:""
@@ -64,7 +65,7 @@ ApplicationWindow {
             && players.some(gall => gall.code === "Gall" && gall.side === cho.side))
     }
     function refilter() { applyFilter(false) }
-    function applyFilter(freshData) {
+    function applyFilter(freshData, keepView=false) {
         let terms=search.text.trim().toLowerCase().split(/\s+/)
         let key=["date","duration","build"][sort.currentIndex] || "date"
         let f=allGames.filter(g=>folders.matches(g.path) && (!onlyReady || g.ready) && terms.every(t=>matchesTerm(g,t)))
@@ -83,8 +84,11 @@ ApplicationWindow {
         // 先提交行数变化再判断可见范围，避免依据上一轮的行位置滚动。
         if(delta)list.forceLayout()
         if(list.currentIndex!==i)list.currentIndex=i
-        if(freshData || !savedPath || !f[i] || f[i].path!==savedPath)pick(f[i])
-        if(i>=0){
+        // 首次核对完成时只更新状态，保留编辑框（含光标）和用户已经滚到的位置。
+        const sameSelection=keepView && savedPath && f[i] && f[i].path===savedPath
+        if(sameSelection)current=f[i]
+        else if(freshData || !savedPath || !f[i] || f[i].path!==savedPath)pick(f[i])
+        if(i>=0 && !sameSelection){
             const item=list.itemAtIndex(i)
             if(!item || item.y<list.contentY || item.y+item.height>list.contentY+list.height)
                 list.positionViewAtIndex(i,ListView.Contain)
@@ -97,7 +101,7 @@ ApplicationWindow {
     }
     Timer {id:playThrottle;interval:1000;repeat:false}
     function play(g) {
-        if(!g || g.error || playThrottle.running)return
+        if(!g || g.error || checkingClients || playThrottle.running)return
         playThrottle.start()
         if (busy || activeJob) {
             ask(qsTranslate("ZPlayer","暂时无法播放"),activeJob && activeJob.action==="play"
@@ -114,13 +118,26 @@ ApplicationWindow {
     function ask(t,s,o,b) {prompt.title=label(t);body=s;op=o;token=b;prompt.open()}
     Connections {
         target:backend
-        function onLoaded(games,vs,folder) {
+        function onLibraryReady(games,vs,folder,suggested) {
+            checkingClients=true
             allGames=games;versions=vs;directory=folder
-            selectedVersion=vs.find(v=>v.build===selectedVersion.build)||vs.find(v=>v.ready)||vs.find(v=>v.installed)||vs[0]||{}
+            selectedVersion=vs[0]||{}
+            current=(restorePath && games.find(g=>g.path===restorePath))
+                || games.find(g=>g.path===suggested) || {}
+            restorePath=""
+            message="核对本地"
+            applyFilter(true)
+        }
+        function onLoaded(games,vs,folder) {
+            const keepView=checkingClients
+            const build=checkingClients && !versionPage ? "" : selectedVersion.build
+            checkingClients=false
+            allGames=games;versions=vs;directory=folder
+            selectedVersion=vs.find(v=>v.build===build)||vs.find(v=>v.ready)||vs.find(v=>v.installed)||vs[0]||{}
             if(!current.path) current=(restorePath && games.find(g=>g.path===restorePath))
                 || games.find(g=>g.installed && g.title==="天空殿") || games.find(g=>g.installed) || {}
             restorePath=""
-            applyFilter(true)
+            applyFilter(true,keepView)
         }
         function onParsing(done,total) {win.parseDone=done;win.parseTotal=total}
         function onClientInfo(data) {win.clientJobs=data}
@@ -204,7 +221,7 @@ ApplicationWindow {
                         active:folders.filterId!==0
                         onClicked:folders.showAt(this,"")
                     }
-                    ActionBox{text:qsTranslate("ZPlayer","可播放");active:onlyReady;onClicked:{onlyReady=!onlyReady;refilter()}}
+                    ActionBox{text:qsTranslate("ZPlayer","可播放");enabled:!checkingClients;active:onlyReady;onClicked:{onlyReady=!onlyReady;refilter()}}
                 }
                 ColumnLayout {
                     objectName:"parseProgress"
@@ -345,7 +362,9 @@ ApplicationWindow {
                         }
                     }
                     ActionBox {anchors.right:parent.right;anchors.bottom:parent.bottom;anchors.margins:18;accent:true;implicitHeight:45;implicitWidth:146
-                        objectName:"playReplayButton";text:qsTranslate("ZPlayer","播放录像");picture:art+"storm_ui_ingame_replaypanel_icon_play.png"
+                        objectName:"playReplayButton";enabled:!checkingClients;text:qsTranslate("ZPlayer","播放录像");picture:art+"storm_ui_ingame_replaypanel_icon_play.png"
+                        ToolTip.visible:hovered && checkingClients
+                        ToolTip.text:qsTranslate("ZPlayer","核对本地")
                         onClicked:win.play(win.current)}
                 }
                 RowLayout {

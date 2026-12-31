@@ -29,6 +29,7 @@ class Manager(QObject):
     unionInfo=Signal(str,bool)
     clientInfo=Signal('QVariantMap')
     mapInfo=Signal('QVariantMap')
+    libraryReady=Signal('QVariantList','QVariantList',str,str)
     loaded=Signal('QVariantList','QVariantList',str)
     collectionsChanged=Signal('QVariantList','QVariantMap')
     parsing=Signal(int,int)
@@ -36,6 +37,7 @@ class Manager(QObject):
     failure=Signal(str)
     busy=Signal(bool)
     result=Signal(object)
+    initialLibrary=Signal(object)
     confirm=Signal(str,str,str,str)
     def __init__(self):
         super().__init__()
@@ -44,6 +46,7 @@ class Manager(QObject):
         self.folder=str(db.ROOT/'replay')
         self.running=self.scanning=False
         self.games={}
+        self.initialLibrary.connect(self.publish_library)
         self.result.connect(self.publish)
         self.timer=QTimer(self,interval=30000)
         self.timer.timeout.connect(lambda:self.scan(False))
@@ -63,27 +66,16 @@ class Manager(QObject):
             self.mapInfo.emit(casc.load(db.DATA/'maps/integrity.json'))
             self.client_progress()
             return
-        log=db.DATA/'union-download.log'
-        report=casc.load(db.ROOT/'library/union-integrity.json')
+        # 下载、登记、组装共用任务锁。历史批次的日志和报告不能代表当前资源状态。
         running=False
-        if log.exists():
-            try:
-                with (db.ROOT/'library/task.lock').open('r+b') as f:
-                    msvcrt.locking(f.fileno(),msvcrt.LK_NBLCK,1)
-            except OSError:running=True
+        try:
+            with (db.ROOT/'library/task.lock').open('r+b') as f:
+                msvcrt.locking(f.fileno(),msvcrt.LK_NBLCK,1)
+        except FileNotFoundError:pass
+        except OSError:running=True
         summary=casc.load(db.DATA/'reports/verification-summary.json').get('versions',{})
         incomplete=sum(1 for r in summary.values() if r.get('missing'))
-        if incomplete and not running:
-            text=f'共享库中有 {incomplete} 个版本缺少资源'
-        elif report.get('complete'):
-            text='共享库增量已复核  '+str(report['verified'])+' 个对象'
-        elif running and log.exists():
-            with log.open('rb') as f:
-                f.seek(max(log.stat().st_size-1024,0))
-                lines=f.read().decode('utf8','ignore').strip().splitlines()
-                text='合并下载  '+(lines[-1].strip() if lines and '%' in lines[-1] else '准备并校验本地对象…')
-        elif report:text='增量缺失 '+str(report['missing'])+' 项，可续传'
-        else:text='本地共享库'
+        text=f'共享库中有 {incomplete} 个版本缺少资源' if incomplete else '本地共享库'
         self.unionInfo.emit(text,running)
         folder=db.ROOT/'library/maps'
         info=casc.load(folder/'progress.json')
@@ -129,13 +121,19 @@ class Manager(QObject):
 
     @Slot()
     def start(self):
+        """先开放录像浏览，耗时的客户端核对不占用收藏和备注的写入队列。"""
         def init():
-            with closing(db.connect()) as con:
-                row=con.execute("select value from settings where key='folder'").fetchone()
-                if row and Path(row[0]).is_dir():self.folder=row[0]
+            try:
+                with closing(db.connect()) as con:
+                    row=con.execute("select value from settings where key='folder'").fetchone()
+                    if row and Path(row[0]).is_dir():self.folder=row[0]
+                self.jobs.submit(self.refresh,True,True)
+            except Exception as exc:
+                self.scanning=False
+                self.failure.emit(str(exc))
+                return
             try:self.progress()
             except OSError as exc:self.status.emit('读取任务进度失败 '+str(exc))
-            self.refresh(True)
         self.scanning=True
         self.pool.submit(init)
 
@@ -153,36 +151,70 @@ class Manager(QObject):
         self.scanning=True
         self.pool.submit(self.refresh,force)
 
-    def refresh(self,force):
+    def refresh(self,force,startup=False):
         try:
             games,n=db.index(self.folder,self.parsing.emit,retry_protocols=force)
+            if startup and games:
+                self.parsing.emit(0,0)
+                for g in games:assets.decorate(g)
+                # 交给界面后，备注可能立即变化。后台只保留核对版本所需的独立字段。
+                checks=[{k:g.get(k) for k in ('build','version','root')} for g in games]
+                self.collectionsChanged.emit(*db.collections())
+                self.initialLibrary.emit((games,self.folder,casc.native_state().get('versions',[])))
+                games=None
+            else:
+                checks=games
             current=casc.snapshot()
             marks=casc.migrate_marks(db.verified_clients())
             stamp=(current,marks)
-            if not force and not n and stamp==self.reportStamp and {g['path'] for g in games}==set(self.games):return
-            versions=casc.inventory(games,current,marks)
+            if not startup and not force and not n and stamp==self.reportStamp and {g['path'] for g in games}==set(self.games):return
+            versions=casc.inventory(casc.version_rows(checks),current,marks,parallel=startup)
             with closing(db.connect()) as con,con:
+                # versions 仅缓存展示结果。移除没有关联录像的注销项，保留录像和用户标记。
+                for b in casc.load(casc.REPORTS/'verification-plan.json').get('inactive',[]):
+                    if b not in versions:con.execute('delete from versions where build=?',(int(b),))
                 for v in versions.values():
                     con.execute('insert or replace into versions values(?,?,?)',(int(v['build']),v['state'],json.dumps(v,ensure_ascii=False)))
-            for g in games:
-                assets.decorate(g)
-                v=versions.get(str(g.get('build')),{})
-                g['ready']=v.get('ready',False)
-                g['installed']=v.get('installed',False)
-                g['canLaunch']=v.get('canLaunch',False)
-                g['state']=v.get('state','异常')
+            if games is not None:
+                for g in games:assets.decorate(g)
+                self.collectionsChanged.emit(*db.collections())
             self.reportStamp=stamp
-            self.collectionsChanged.emit(*db.collections())
-            self.result.emit((games,sorted(versions.values(),key=lambda v:int(v['build']),reverse=True),self.folder))
+            self.result.emit((games,versions,self.folder))
         except Exception as e:self.failure.emit(str(e))
         finally:
             self.parsing.emit(0,0)
             self.scanning=False
 
     @Slot(object)
+    def publish_library(self,data):
+        """首屏只用安装清单提示默认选中项，不能据此宣告资源已通过校验。"""
+        games,folder,builds=data
+        self.games={g['path']:g for g in games}
+        versions={}
+        for g in games:
+            g.update(ready=False,installed=False,canLaunch=False,state='待核对')
+            if not g.get('build'):continue
+            b=str(g['build'])
+            v=versions.setdefault(b,dict(build=b,version=g['version'],count=0,state='待核对',
+                                         shared='',disk='',checking=True))
+            v['count']+=1
+        candidates=[g for g in games if str(g.get('build')) in builds]
+        default=next((g for g in candidates if g.get('title')=='天空殿'),next(iter(candidates),{}))
+        self.libraryReady.emit(games,sorted(versions.values(),key=lambda v:int(v['build']),reverse=True),
+                               folder,default.get('path',''))
+
+    @Slot(object)
     def publish(self,data):
-        self.games={g['path']:g for g in data[0]}
-        self.loaded.emit(*data)
+        games,versions,folder=data
+        if games is None:games=list(self.games.values())
+        else:self.games={g['path']:g for g in games}
+        for g in games:
+            v=versions.get(str(g.get('build')),{})
+            g['ready']=v.get('ready',False)
+            g['installed']=v.get('installed',False)
+            g['canLaunch']=v.get('canLaunch',False)
+            g['state']=v.get('state','异常')
+        self.loaded.emit(games,sorted(versions.values(),key=lambda v:int(v['build']),reverse=True),folder)
         if not self.running:self.status.emit('本地索引已同步')
 
     @Slot(str,str,bool)
@@ -263,14 +295,23 @@ class Manager(QObject):
             folder=self.folder
             self.submit(lambda:self.start_client(b,op,folder))
             return
-        if op in ('estimate','estimate-resources'):
+        if op=='reactivate':
+            path=next((g['path'] for g in self.games.values() if str(g.get('build'))==b),None)
+            if path:self.submit(lambda:self.start_client(b,op,path))
+            return
+        if op in ('estimate','estimate-resources','estimate-unregister'):
             def preview():
                 build=client_job.validate(b)
                 playback.ensure_idle()
+                if op=='estimate-unregister':self.status.emit('核对版本引用')
                 if op=='estimate-resources':self.status.emit('正在核算独占资源及可回收空间…')
                 proc=subprocess.run([sys.executable,'-B','-X','utf8',str(playback.TOOLS/'client.py'),op,build],
                                     cwd=db.ROOT,capture_output=True,encoding='utf8',creationflags=subprocess.CREATE_NO_WINDOW)
                 if proc.returncode:raise ValueError('无法核对共享存储，请确认客户端空闲且索引完整')
+                if op=='estimate-unregister':
+                    self.pending['unregister',build]=proc.stdout.strip()
+                    self.confirm.emit('注销版本',f'注销版本 {build}？将移除登记、资源引用和校验记录，保留录像、收藏、备注和共享资源。有录像时可重新登记，否则该版本将从列表移除。','unregister',build)
+                    return
                 if op=='estimate-resources':
                     token,size,count=proc.stdout.split()
                     self.status.emit('独占资源核算完成')
@@ -282,7 +323,7 @@ class Manager(QObject):
                 self.confirm.emit('卸载版本',f'卸载版本 {build}，预计释放 {int(size)/2**30:.2f} GiB。保留共享资源、原始资源库和录像。重新组装需要原始资源库及临时空间。','uninstall',build)
             self.submit(preview)
             return
-        if op in ('uninstall','purge'):
+        if op in ('uninstall','purge','unregister'):
             token=self.pending.pop((op,b),None)
             if token:self.submit(lambda:self.start_client(b,op,confirmation=token))
             return
