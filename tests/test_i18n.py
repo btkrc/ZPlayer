@@ -9,7 +9,7 @@ from unittest.mock import patch
 os.environ.setdefault('QT_QPA_PLATFORM','offscreen')
 os.environ.setdefault('QT_QUICK_BACKEND','software')
 ROOT=Path(__file__).resolve().parents[1]
-sys.path.insert(0,str(ROOT/'src'))
+sys.path[:0]=[str(ROOT/'src'),str(ROOT/'tests')]
 from PySide6.QtCore import QObject,QLocale,QSettings,QUrl,Qt
 from PySide6.QtTest import QTest
 from PySide6.QtGui import QGuiApplication
@@ -17,7 +17,7 @@ from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickWindow
 from zplayer.controller import Manager
 from zplayer.i18n import Language,initial_language
-from zplayer.assets import ART
+from qt_fixtures import artwork
 
 
 class Translation(unittest.TestCase):
@@ -38,7 +38,7 @@ class Translation(unittest.TestCase):
         manager.translations=Language(engine,settings,QLocale('fr_FR'))
         self.addCleanup(manager.translations.apply,'zh')
         engine.rootContext().setContextProperty('backend',manager)
-        engine.rootContext().setContextProperty('art',ART.as_uri()+'/')
+        engine.rootContext().setContextProperty('art',artwork(Path(tmp.name)))
         engine.load(QUrl.fromLocalFile(str(ROOT/'ui/Main.qml')))
         win=engine.rootObjects()[0]
         toggle=win.findChild(QObject,'languageToggle')

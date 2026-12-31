@@ -14,7 +14,7 @@ from zplayer import database as db
 class Collections(unittest.TestCase):
     def setUp(self):
         self.root=Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.enterContext(patch.object(db,'DB',self.root/'index.sqlite'))
+        self.enterContext(patch.multiple(db,DATA=self.root,DB=self.root/'index.sqlite'))
         self.replay=self.root/'原始.StormReplay'
         self.replay.write_bytes(b'replay')
         self.path=str(self.replay)

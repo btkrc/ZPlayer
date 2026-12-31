@@ -38,7 +38,8 @@ class ResourceCleanup(unittest.TestCase):
         self.enterContext(patch.multiple(download,home=self.home,packs=self.packs,lib=self.lib))
         self.enterContext(patch.multiple(clean.native,home=self.home,reports=self.reports,
             state=lambda:self.old,validate=lambda _:None,ensure_idle=lambda:None,pending=self.home/'pending'))
-        self.enterContext(patch.multiple(casc,ROOT=self.home,REPORTS=self.reports,native_state=lambda:self.old,
+        self.enterContext(patch.object(casc.locale_cn,'configured',return_value=False))
+        self.enterContext(patch.multiple(casc,ROOT=self.home,DATA=self.home/'runtime',REPORTS=self.reports,native_state=lambda:self.old,
             native_size=lambda _:100))
         self.db=self.enterContext(closing(sqlite3.connect(self.lib/'objects.sqlite')))
         self.db.execute('create table objects(ckey blob primary key,ekey blob,pack text,pos integer,size integer) without rowid')

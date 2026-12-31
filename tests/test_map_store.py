@@ -59,10 +59,3 @@ class MapTests(unittest.TestCase):
         self.assertEqual((report['complete'],report['verified'],report['ready']),(True,1,2))
         self.assertEqual(path.read_bytes(),self.raw)
         self.assertEqual(m.digest(self.dst),self.key)
-
-    def test_real_manifest(self):
-        plan=m.manifest()
-        self.assertEqual((len(plan['replays']),len(set(plan['keys']))),(184,191))
-        self.assertEqual(len({r['build'] for r in plan['replays']}),31)
-        for row in plan['replays']:
-            self.assertEqual([h[16:] for h in row['handles']],row['keys'])

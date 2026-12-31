@@ -14,6 +14,8 @@ class Evidence(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.base=Path(temp.name)
         self.enterContext(patch.object(ledger,'home',self.base))
+        self.enterContext(patch.multiple(casc,NATIVE=self.base,CLIENT=self.base,DATA=self.base))
+        self.enterContext(patch.object(casc.locale_cn,'configured',return_value=False))
         folder=self.base/'library'
         folder.mkdir()
         self.file=folder/'test.pack'
@@ -74,15 +76,13 @@ class Evidence(unittest.TestCase):
         with patch.object(casc,'ROOT',self.base),patch.object(casc,'REPORTS',self.base),patch.object(casc,'native_size',return_value=100):
             (self.base/'engines.json').write_text(json.dumps({'1':{'ckey':self.c.hex()}}))
             old=casc.snapshot()
-            self.assertEqual(casc.inventory(sample,old)['1']['state'],'待校验')
+            self.assertEqual(casc.inventory(sample,old,marks={})['1']['state'],'待校验')
             path.write_text(json.dumps(r))
             current=casc.snapshot()
             self.assertNotEqual(current,old)
-            self.assertEqual(casc.inventory(sample,current)['1']['state'],'待组装')
+            self.assertEqual(casc.inventory(sample,current,marks={})['1']['state'],'待组装')
             self.enterContext(patch.object(casc,'native_state',return_value={'versions':['1']}))
-            self.enterContext(patch.object(casc,'NATIVE',self.base))
-            self.enterContext(patch.object(casc,'CLIENT',self.base))
-            self.assertEqual(casc.inventory(sample,current)['1']['state'],'异常')
+            self.assertEqual(casc.inventory(sample,current,marks={})['1']['state'],'异常')
             (self.base/'verification-plan.json').write_text(json.dumps({'versions':{'1':r}}))
             (self.base/'scan.json').write_text(json.dumps({'builds':{'1':{'version':'1','variants':[{'root':'root'}]}}}))
             (self.base/'1.info').write_text('header\n'+'|'*11+'1')
@@ -90,7 +90,7 @@ class Evidence(unittest.TestCase):
             exe.parent.mkdir(parents=True)
             exe.write_bytes(b'abc')
             with patch.object(casc,'client_instance',return_value='shared'):
-                item=casc.inventory(sample,current)['1']
+                item=casc.inventory(sample,current,marks={})['1']
                 self.assertEqual(item['state'],'待播放验证')
                 self.assertTrue(item['canLaunch'])
                 self.assertFalse(item['ready'])

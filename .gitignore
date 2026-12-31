@@ -17,8 +17,28 @@
 !/ui/*.qml
 !/ui/en.ts
 !/ui/en.qm
+
+# 仅公开不依赖个人环境的回归测试，新增文件需逐项审核。
 !/tests/
-!/tests/test_*.py
+/tests/local/
+!/tests/qt_fixtures.py
+!/tests/test_account_level.py
+!/tests/test_client.py
+!/tests/test_collections.py
+!/tests/test_i18n.py
+!/tests/test_integrity.py
+!/tests/test_launch_profile.py
+!/tests/test_lobby.py
+!/tests/test_map_store.py
+!/tests/test_native_increment.py
+!/tests/test_native_removal.py
+!/tests/test_play_guard.py
+!/tests/test_protocols.py
+!/tests/test_registry_import.py
+!/tests/test_resource_cleanup.py
+!/tests/test_roster.py
+!/tests/test_runtime_only.py
+!/tests/test_settings.py
 
 # 正式工具逐项开放，避免把临时诊断脚本纳入发布。
 !/tools/
