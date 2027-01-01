@@ -1,3 +1,9 @@
+## [Unreleased]
+
+### Changed
+
+- The favorites menu now grows with the folder list to use the available window space. Once the menu reaches the window edge, only the list scrolls, keeping the **New folder** button visible.
+
 ## [v1.2.1]
 
 ### Added

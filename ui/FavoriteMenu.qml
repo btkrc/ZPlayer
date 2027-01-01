@@ -11,6 +11,13 @@ Popup {
     property string path:""
     property int filterId:0
     readonly property int rowHeight:42
+    property real belowY:0
+    property real buttonTop:0
+    readonly property real bottomEdge:host.height-bottomMargin
+    readonly property real aboveY:Math.min(buttonTop-5,bottomEdge)
+    readonly property real spaceBelow:bottomEdge-belowY
+    // 列表底部的星标也共用此菜单。下方放不下且上方更宽裕时才向上展开。
+    readonly property bool openAbove:implicitHeight>spaceBelow && aboveY-topMargin>spaceBelow
     onClosed:grip.cancelMove()
     readonly property string filterName:titleFor(filterId>0 ? items.find(f=>f.id===filterId) : {id:filterId})
     function titleFor(f) {
@@ -35,7 +42,8 @@ Popup {
         path=replay
         let pos=button.mapToItem(parent,0,0)
         x=Math.max(8,Math.min(parent.width-width-8,pos.x+button.width-width))
-        y=pos.y+button.height+5
+        belowY=pos.y+button.height+5
+        buttonTop=pos.y
         open()
         rows.forceLayout()
         if (path || filterId<=0) rows.positionViewAtBeginning()
@@ -68,13 +76,16 @@ Popup {
         }
     }
     width:path?304:344
+    height:Math.min(implicitHeight,openAbove ? aboveY-topMargin : spaceBelow)
+    y:openAbove ? aboveY-height : belowY
     margins:8;padding:12;focus:true
     background:Rectangle {color:"#101939";border.color:"#728fea";radius:4}
     contentItem:ColumnLayout {
         spacing:8
         Text {visible:!!menu.path;text:qsTranslate("ZPlayer","管理收藏");color:"#9bdfff";font.pixelSize:15;font.bold:true}
         ListView {
-            id:rows;clip:true;Layout.fillWidth:true;Layout.preferredHeight:Math.min(7,count)*menu.rowHeight
+            id:rows;clip:true;Layout.fillWidth:true;Layout.fillHeight:true
+            Layout.minimumHeight:0;Layout.preferredHeight:count*menu.rowHeight
             objectName:"favoriteRows"
             model:menu.path ? menu.items : [{id:-1}].concat(menu.items)
             ScrollBar.vertical:ScrollBar {width:6}
