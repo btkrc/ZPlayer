@@ -20,7 +20,7 @@ ZPlayer reads the build number from the replay and launches the matching origina
 
 ## Known Issues
 
-1. ZPlayer currently cannot play replays from the *Heroes of the Storm* 1.0 era (builds before 58623), primarily because the original Battle.net runtime libraries (`Battle.net.dll` and `Battle.net-64.dll`) are missing. If you need support for these versions, you can help by providing the original `Battle.net.dll` or `Battle.net-64.dll` from a *Heroes of the Storm* build earlier than 58623.
+1. ZPlayer currently cannot play replays from the *Heroes of the Storm* 1.0 era (builds before 58623), primarily because the original Battle.net runtime libraries (`Battle.net.dll` and `Battle.net-64.dll`) are missing. These libraries are currently unavailable through official channels.
 
 2. Player panels are missing from the loading screen. When the original client passes lobby data between engine versions, it can dereference a null pointer while calling `BattlenetAPI_GetServerTime`. Launching the matching engine directly in offline mode skips the lobby data read, so the engine never sets the `0x10000` flag that signals the data is ready. **We haven’t yet found a solution that works across all historical versions.** For now, ZPlayer prioritizes reliable playback and leaves the player panels hidden.
 
