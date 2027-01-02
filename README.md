@@ -51,9 +51,7 @@ This repository contains no original Blizzard game assets. If you already have a
 
 View maps and both teams’ lineups, search by hero, player, map, or build, mark replays as favorites, and add notes.
 
-If no valid language preference is saved, ZPlayer checks your Windows display language. It selects Simplified Chinese for all Chinese variants, including Traditional Chinese, and English for other languages or if detection fails. ZPlayer saves this choice so later changes to the Windows display language won’t affect it.
-
-Use the language button in the header to switch between Simplified Chinese (with Mandarin audio) and English. Once you confirm, ZPlayer saves your choice and updates the interface immediately. The next time you play a replay, ZPlayer applies the same language to game text and voices. It backs up the game’s shared `Variables.txt` before changing it and updates only the selected build’s launch profile. Replay files remain unchanged.
+ZPlayer supports English and Simplified Chinese and automatically detects your system language on first launch. Switching languages changes the ZPlayer interface, in-game text, and voice-overs together.
 
 ## License
 
