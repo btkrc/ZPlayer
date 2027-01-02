@@ -4,7 +4,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock,patch
 
 os.environ.setdefault('QT_QPA_PLATFORM','offscreen')
 os.environ.setdefault('QT_QUICK_BACKEND','software')
@@ -16,11 +16,66 @@ from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickWindow
 from zplayer.controller import Manager
-from zplayer.i18n import Language,initial_language
+from zplayer.i18n import Language,initial_language,game_locale
 from qt_fixtures import artwork
 
 
 class Translation(unittest.TestCase):
+    def test_first_run_and_restart(self):
+        root=Path(self.enterContext(tempfile.TemporaryDirectory()))
+        for name in ('zh_CN','zh_TW','zh_HK','zh_MO','zh_SG','zh-Hans','zh-Hant',
+                     'en_US','fr_FR','ja_JP','de_DE','C','unknown'):
+            with self.subTest(name=name):
+                path=str(root/(name+'.ini'))
+                settings=QSettings(path,QSettings.IniFormat)
+                settings.setValue('lastReplayPath','example.StormReplay')
+                expected='zh' if name.startswith('zh') else 'en'
+                with patch('zplayer.i18n._windows_ui_locale',return_value=QLocale(name)):
+                    self.assertEqual(initial_language(settings),expected)
+                self.assertIn('language='+expected,Path(path).read_text('utf8'))
+                reopened=QSettings(path,QSettings.IniFormat)
+                self.assertEqual(reopened.value('lastReplayPath'),'example.StormReplay')
+                other=QLocale('en_US' if expected=='zh' else 'zh_TW')
+                with patch('zplayer.i18n._windows_ui_locale',return_value=other) as detect, \
+                     patch('zplayer.i18n.ui_settings',return_value=reopened):
+                    self.assertEqual(initial_language(reopened),expected)
+                    self.assertEqual(game_locale(),'zhCN' if expected=='zh' else 'enUS')
+                    detect.assert_not_called()
+
+    def test_invalid_preferences_and_detection_failures(self):
+        root=Path(self.enterContext(tempfile.TemporaryDirectory()))
+        for index,value in enumerate(('', 'invalid', 1, ['zh','en'])):
+            with self.subTest(value=value):
+                settings=QSettings(str(root/f'invalid{index}.ini'),QSettings.IniFormat)
+                settings.setValue('language',value)
+                with patch('zplayer.i18n._windows_ui_locale',return_value=QLocale('zh_TW')):
+                    self.assertEqual(initial_language(settings),'zh')
+                self.assertEqual(settings.value('language'),'zh')
+
+        broken=Mock()
+        broken.language.side_effect=RuntimeError('识别失败')
+        for index,value in enumerate((None,'',QLocale('und'),broken)):
+            with self.subTest(index=index):
+                settings=QSettings(str(root/f'failure{index}.ini'),QSettings.IniFormat)
+                with patch('zplayer.i18n._windows_ui_locale',return_value=value), \
+                     patch('zplayer.i18n.ui_settings',return_value=settings):
+                    self.assertEqual(game_locale(),'enUS')
+                self.assertEqual(settings.value('language'),'en')
+
+    def test_windows_language_api_failures(self):
+        root=Path(self.enterContext(tempfile.TemporaryDirectory()))
+        with patch('zplayer.i18n.ctypes.WinDLL',create=True) as dll:
+            kernel=dll.return_value
+            for index,(language_id,result) in enumerate(((0,1),(0xfc04,0),(0x804,1))):
+                with self.subTest(language_id=language_id):
+                    settings=QSettings(str(root/f'api{index}.ini'),QSettings.IniFormat)
+                    kernel.GetUserDefaultUILanguage.return_value=language_id
+                    # 成功返回但未填充语言名时也必须使用英文。
+                    kernel.LCIDToLocaleName.return_value=result
+                    self.assertEqual(initial_language(settings),'en')
+                    if not language_id:
+                        kernel.LCIDToLocaleName.assert_not_called()
+
     def test_interface(self):
         app=QGuiApplication.instance() or QGuiApplication([])
         engine=QQmlApplicationEngine()
@@ -33,15 +88,41 @@ class Translation(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         path=str(Path(tmp.name)/'ui.ini')
         settings=QSettings(path,QSettings.IniFormat)
-        for code,expected in [('zh_CN','zh'),('zh_TW','zh'),('en_US','en'),('fr_FR','en')]:
-            self.assertEqual(initial_language(settings,QLocale(code)),expected)
-        manager.translations=Language(engine,settings,QLocale('fr_FR'))
+        with patch('zplayer.i18n._windows_ui_locale',side_effect=OSError('无法读取显示语言')):
+            manager.translations=Language(engine,settings)
+        self.assertEqual(settings.value('language'),'en')
         self.addCleanup(manager.translations.apply,'zh')
         engine.rootContext().setContextProperty('backend',manager)
         engine.rootContext().setContextProperty('art',artwork(Path(tmp.name)))
         engine.load(QUrl.fromLocalFile(str(ROOT/'ui/Main.qml')))
         win=engine.rootObjects()[0]
+        self.assertFalse(win.findChild(QObject,'languagePrompt').property('visible'))
         toggle=win.findChild(QObject,'languageToggle')
+        def switch():
+            previous=manager.language
+            expected=('Changing the language will also change the ZPlayer interface, game text, and game voice language. Do you want to continue?'
+                      if previous=='en' else '切换语言将同时更改 ZPlayer 界面、游戏文本和游戏语音。是否继续？')
+            before=settings.value('language')
+            toggle.click()
+            app.processEvents()
+            dialog=win.findChild(QObject,'languagePrompt')
+            self.assertTrue(dialog.property('visible'))
+            self.assertEqual(dialog.property('details'),expected)
+            cancel=win.findChild(QObject,'cancelLanguage')
+            self.assertEqual(cancel.property('text'),'Cancel' if previous=='en' else '取消')
+            cancel.click()
+            app.processEvents()
+            self.assertFalse(dialog.property('visible'))
+            self.assertEqual(manager.language,previous)
+            self.assertEqual(settings.value('language'),before)
+            toggle.click()
+            app.processEvents()
+            win.findChild(QObject,'confirmLanguage').click()
+            app.processEvents()
+            self.assertNotEqual(manager.language,previous)
+            with patch('zplayer.i18n.ui_settings',return_value=QSettings(path,QSettings.IniFormat)):
+                self.assertEqual(game_locale(),'zhCN' if previous=='en' else 'enUS')
+
         play=win.findChild(QObject,'playReplayButton')
         self.assertEqual(play.property('text'),'Play replay')
         clear=win.findChild(QObject,'clearResourcesButton')
@@ -108,11 +189,11 @@ class Translation(unittest.TestCase):
             with patch.object(manager,'games',{'a':dict(build=98858,path='a')}):
                 reactivate.click()
                 launch.assert_called_with('98858','reactivate','a')
-            toggle.click()
+            switch()
             app.processEvents()
             self.assertEqual(reactivate.property('text'),'重新登记')
             self.assertEqual(unregister.property('text'),'注销版本')
-            toggle.click()
+            switch()
             app.processEvents()
         win.setProperty('versionPage',False)
         menu=win.findChild(QObject,'favoriteMenu')
@@ -151,7 +232,7 @@ class Translation(unittest.TestCase):
         sort=win.findChild(QObject,'replaySort')
         sort.setProperty('currentIndex',2)
         self.assertEqual(sort.property('displayText'),'Game version')
-        toggle.click()
+        switch()
         app.processEvents()
         self.assertEqual(count.property('text'),'正在解析  3 / 8')
         self.assertEqual(heading.property('text'),'默认收藏')
@@ -181,7 +262,7 @@ class Translation(unittest.TestCase):
         self.assertEqual(play.property('text'),'播放录像')
         self.assertEqual(clear.property('text'),'清理资源')
         self.assertEqual(initial_language(QSettings(path,QSettings.IniFormat),QLocale('en_US')),'zh')
-        toggle.click()
+        switch()
         app.processEvents()
         self.assertEqual(play.property('text'),'Play replay')
         self.assertEqual(initial_language(QSettings(path,QSettings.IniFormat),QLocale('zh_CN')),'en')

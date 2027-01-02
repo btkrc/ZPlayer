@@ -4,6 +4,8 @@ import os
 from pathlib import Path
 import re
 import stat
+from tempfile import NamedTemporaryFile
+from .locale_cn import localized_info, tag_locale
 
 
 def _reject(path):
@@ -44,13 +46,14 @@ def build_info(folder: Path, build: str) -> tuple[bytes, str]:
     return raw, fields[2]
 
 
-def prepare(folder: Path, client: Path, build: str, info: bytes) -> Path:
+def prepare(folder: Path, client: Path, build: str, info: bytes, locale: str) -> Path:
     """调用者持有播放锁和增量锁。只使用已通过 Root 校验的配置快照。"""
     for path in (folder, client):
         if path.resolve() != path:
             _reject(path)
     if build_info(folder, build)[0] != info:
         raise ValueError('当前配置与首启版本不符')
+    target = localized_info(info, locale)
     profiles = folder / 'profiles'
     profile = profiles / build
     versions = profile / 'Versions'
@@ -71,13 +74,27 @@ def prepare(folder: Path, client: Path, build: str, info: bytes) -> Path:
     active = profile / '.build.info'
     if not os.path.lexists(active):
         with active.open('xb') as f:
-            f.write(info)
+            f.write(target)
     attrs = active.lstat()
     if (attrs.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT
             or not stat.S_ISREG(attrs.st_mode) or attrs.st_nlink != 1):
         _reject(active)
-    if active.read_bytes() != info:
-        raise ValueError('当前配置与首启版本不符')
+    current = active.read_bytes()
+    # 允许旧语言的合法副本，其他任何差异都不能借语言切换覆盖。
+    if current != target:
+        if localized_info(info, tag_locale(current)) != current:
+            raise ValueError('当前配置与首启版本不符')
+        with NamedTemporaryFile(dir=profile, delete=False) as tmp:
+            pending = Path(tmp.name)
+            tmp.write(target)
+        try:
+            if active.read_bytes() != current:
+                _reject(active)
+            os.replace(pending, active)
+        finally:
+            pending.unlink(missing_ok=True)
+        if active.read_bytes() != target:
+            _reject(active)
 
     switch = profile / 'Support64/HeroesSwitcher_x64.exe'
     engine = versions / base / 'HeroesOfTheStorm_x64.exe'

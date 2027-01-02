@@ -5,6 +5,7 @@ import native_increment as n
 from recover import check, md, decode, encoding, install
 from verification_plan import config
 from zplayer.launch_profile import build_info
+from zplayer.locale_cn import localized_info, tag_locale
 
 
 def cache_manifests(source, segment, meta):
@@ -101,8 +102,16 @@ def _prepare(build,segment,meta,progress):
         path = n.lab/rel
         if not path.exists() or (rel=='client/.build.info' and build!=max(old['versions'],key=int)):
             continue
-        check(path.resolve()==path and path.read_bytes()==info,'现有启动信息发生变化')
-        n.put(stage/rel,updated)
+        check(path.resolve()==path,'现有启动信息发生变化')
+        current = path.read_bytes()
+        # 引导清单升级只改配置键，保留已播放版本的 profile 语言。
+        if rel.startswith('profiles/'):
+            locale = tag_locale(current)
+            check(current==localized_info(info,locale),'现有启动信息发生变化')
+            n.put(stage/rel,localized_info(updated,locale))
+        else:
+            check(current==info,'现有启动信息发生变化')
+            n.put(stage/rel,updated)
         moves.append(rel)
     n.write(stage/'current.json',dict(old,files=files,generation=job.name))
     moves.append('current.json')

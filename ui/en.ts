@@ -607,20 +607,20 @@ Talents (original IDs shown when names are unavailable)
       <translation>Error</translation>
     </message>
     <message>
-      <source>文本及语音设为简中</source>
-      <translation>Text and speech: zhCN</translation>
+      <source>切换语言</source>
+      <translation>Change language</translation>
     </message>
     <message>
-      <source>播放时配置中文</source>
-      <translation>Set to zhCN on launch</translation>
+      <source>切换语言将同时更改 ZPlayer 界面、游戏文本和游戏语音。是否继续？</source>
+      <translation>Changing the language will also change the ZPlayer interface, game text, and game voice language. Do you want to continue?</translation>
     </message>
     <message>
-      <source>中文标签异常</source>
-      <translation>Invalid zhCN tags</translation>
+      <source>游戏语言标签异常</source>
+      <translation>Invalid game language tags</translation>
     </message>
     <message>
-      <source>组装时配置中文</source>
-      <translation>Set during assembly</translation>
+      <source>播放时设置为 %1</source>
+      <translation>%1 on launch</translation>
     </message>
     <message>
       <source>未组装</source>
@@ -1043,8 +1043,8 @@ Talents (original IDs shown when names are unavailable)
       <translation>Missing map dependencies</translation>
     </message>
     <message>
-      <source>请先配置中文</source>
-      <translation>Configure Chinese game resources first.</translation>
+      <source>游戏语言配置不匹配</source>
+      <translation>Game language settings do not match.</translation>
     </message>
     <message>
       <source>双版本审计不符</source>

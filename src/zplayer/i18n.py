@@ -1,4 +1,5 @@
-"""仅翻译显示文本。状态码、搜索数据与游戏语言保持原值。"""
+"""大厅翻译和播放进程共用的语言偏好。"""
+import ctypes
 from pathlib import Path
 import re
 from PySide6.QtCore import QCoreApplication, QLocale, QSettings, QTranslator
@@ -6,22 +7,60 @@ from PySide6.QtCore import QCoreApplication, QLocale, QSettings, QTranslator
 UI = Path(__file__).resolve().parents[2] / 'ui'
 
 
-def initial_language(settings, locale):
+def _windows_ui_locale():
+    """读取当前用户的 Windows 显示语言，避免受日期、数字等区域格式影响。"""
+    kernel = ctypes.WinDLL('kernel32')
+    get_language = kernel.GetUserDefaultUILanguage
+    get_language.restype = ctypes.c_ushort
+    language_id = get_language()
+    # Windows 可能把 0 当作默认区域，必须在转换前排除空值。
+    if not language_id:
+        return None
+    name = ctypes.create_unicode_buffer(85)  # LOCALE_NAME_MAX_LENGTH
+    if not kernel.LCIDToLocaleName(language_id, name, len(name), 0) or not name.value:
+        return None
+    return QLocale(name.value)
+
+
+def initial_language(settings, locale=None):
+    """仅在没有有效偏好时识别语言，并保存首次选择，包括失败时的英文回退。"""
     saved = settings.value('language')
     if saved in ('zh', 'en'):
         return saved
-    return 'zh' if locale.language() == QLocale.Language.Chinese else 'en'
+    code = 'en'
+    try:
+        if locale is None:
+            locale = _windows_ui_locale()
+        if locale is not None and locale.language() == QLocale.Language.Chinese:
+            code = 'zh'
+    except Exception:
+        # 系统语言识别失败不应阻止大厅或独立播放进程启动。
+        code = 'en'
+    settings.setValue('language', code)
+    settings.sync()
+    return code
+
+
+def ui_settings():
+    """大厅与独立播放进程共用同一份语言偏好。"""
+    return QSettings(str(UI.parent/'runtime'/'ui.ini'), QSettings.IniFormat)
+
+
+def game_locale():
+    """在实际启动前读取一次，保证本次启动的配置和检查使用同一个值。"""
+    code = initial_language(ui_settings())
+    return {'zh': 'zhCN', 'en': 'enUS'}[code]
 
 
 class Language:
     def __init__(self, engine, settings=None, locale=None):
         self.engine = engine
-        self.settings = settings or QSettings(str(UI.parent/'runtime'/'ui.ini'), QSettings.IniFormat)
+        self.settings = settings or ui_settings()
         self.translator = QTranslator(engine)
         if not self.translator.load(str(UI/'en.qm')):
             raise RuntimeError('Cannot load ui/en.qm')
         self.code = 'zh'
-        self.apply(initial_language(self.settings, locale or QLocale.system()))
+        self.apply(initial_language(self.settings, locale))
 
     def apply(self, code):
         if code == self.code:

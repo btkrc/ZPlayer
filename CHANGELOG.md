@@ -2,6 +2,8 @@
 
 ### Changed
 
+- When no valid language preference is saved, ZPlayer checks the current user's Windows display language once and saves the result. All Chinese variants default to Simplified Chinese. Other languages and detection failures default to English.
+- The language button now controls the ZPlayer interface, game text, and voices together. Confirm the change to update the interface immediately and apply the selected language the next time you play a replay.
 - The favorites menu now grows with the folder list to use the available window space. Once the menu reaches the window edge, only the list scrolls, keeping the **New folder** button visible.
 
 ## [v1.2.1]

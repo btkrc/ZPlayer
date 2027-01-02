@@ -32,7 +32,7 @@ class Client(unittest.TestCase):
         version={'versions':[]}
         with patch.object(client.native,'state',return_value=version),patch.object(client.native,'validate'), \
              patch.object(client,'assemble',side_effect=lambda b,j:version['versions'].append(b)) as build, \
-             patch.object(client.native_replay,'replay') as launch,patch('zplayer.locale_cn.apply_cn'):
+             patch.object(client.native_replay,'replay') as launch:
             for _ in range(2):client.play('65006',source,Mock())
             build.assert_called_once()
             self.assertEqual(launch.call_count,2)

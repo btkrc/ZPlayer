@@ -32,14 +32,14 @@ class LaunchProfile(unittest.TestCase):
             engine = self.client / 'Versions' / ('Base' + build) / self.engine
             engine.parent.mkdir(parents=True)
             engine.write_bytes(build.encode())
-            info = 'header\r\ncn|1|' + 'a' * 32 + '|||||127.0.0.1||||2.33.0.' + build + '\r\n'
+            info = 'header\r\ncn|1|' + 'a' * 32 + '|||||127.0.0.1|Windows x86_64 zhCN text?zhCN speech?|||2.33.0.' + build + '\r\n'
             (self.folder / (build + '.info')).write_bytes(info.encode())
         self.active = self.client / '.build.info'
         self.active.write_bytes((self.folder / '87990.info').read_bytes())
 
-    def prepare(self, build='65285'):
+    def prepare(self, build='65285', locale='zhCN'):
         raw, _ = self.profiles.build_info(self.folder, build)
-        return self.profiles.prepare(self.folder, self.client, build, raw)
+        return self.profiles.prepare(self.folder, self.client, build, raw, locale)
 
     def test_select_and_reuse(self):
         from zplayer import playback
@@ -68,6 +68,41 @@ class LaunchProfile(unittest.TestCase):
              patch.object(playback.subprocess, 'run', return_value=Mock(returncode=0)) as run:
             playback.start_switcher(switch, replay)
             run.assert_called_once_with([str(switch), str(replay), '-offline'], cwd=switch.parent)
+
+    def test_language_switch_only_updates_target(self):
+        self.prepare('87990')
+        other = self.folder / 'profiles/87990/.build.info'
+        before = other.read_bytes()
+        source = self.folder / '65285.info'
+        original = source.read_bytes()
+        self.prepare()
+        active = self.profile / '.build.info'
+        self.prepare(locale='enUS')
+        self.assertEqual(active.read_bytes(), original.replace(b'zhCN', b'enUS'))
+        stamp = active.stat().st_mtime_ns
+        self.prepare(locale='enUS')
+        self.assertEqual(active.stat().st_mtime_ns, stamp)
+        self.prepare()
+        self.assertEqual(active.read_bytes(), original)
+        self.assertEqual(source.read_bytes(), original)
+        self.assertEqual(other.read_bytes(), before)
+        self.assertEqual(self.active.read_bytes(), before)
+        damaged = original.replace(b'127.0.0.1', b'127.0.0.2')
+        active.write_bytes(damaged)
+        with self.assertRaises(ValueError):
+            self.prepare(locale='enUS')
+        self.assertEqual(active.read_bytes(), damaged)
+
+    def test_failed_language_update_preserves_profile(self):
+        self.prepare()
+        active = self.profile / '.build.info'
+        before = active.read_bytes()
+        entries = set(self.profile.iterdir())
+        with patch.object(self.profiles.os, 'replace', side_effect=PermissionError):
+            with self.assertRaises(PermissionError):
+                self.prepare(locale='enUS')
+        self.assertEqual(active.read_bytes(), before)
+        self.assertEqual(set(self.profile.iterdir()), entries)
 
     def test_wrong_target(self):
         self.profile.mkdir(parents=True)

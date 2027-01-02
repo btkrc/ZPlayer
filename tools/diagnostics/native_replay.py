@@ -13,7 +13,7 @@ from zplayer.casc import maps
 from zplayer.playback import ensure_idle
 from zplayer.replays import read_header
 from zplayer import launch_profile, playback
-from zplayer.locale_cn import variables,configured,chinese_tags
+from zplayer.locale_cn import apply_locale,configured,tag_locale
 import json
 
 
@@ -58,10 +58,13 @@ def replay(path,launch,job=None):
     if launch:
         ensure_idle()
         check(not maps(game,fetch=True),'地图依赖不完整')
-        check(chinese_tags(configs[b]),'中文标签异常')
-        check(configured(variables()),'请先配置中文')
+        from zplayer.i18n import game_locale
+        locale=game_locale()
         ensure_idle()
-        switch=launch_profile.prepare(lab,client,b,configs[b])
+        switch=launch_profile.prepare(lab,client,b,configs[b],locale)
+        apply_locale(locale)
+        check(tag_locale((switch.parent.parent/'.build.info').read_bytes())==locale,'游戏语言标签异常')
+        check(configured(locale),'游戏语言配置不匹配')
         code=playback.start_switcher(switch,copy,job)
         check(not code,f'切换器退出码 {code}')
 

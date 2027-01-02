@@ -135,7 +135,7 @@ def snapshot():
     paths.extend(sorted((CLIENT/'HeroesData/config').glob('*/*/*')))
     for build in index.get('versions',[]):
         paths.extend([NATIVE/(build+'.info'),CLIENT/f'Versions/Base{build}/HeroesOfTheStorm_x64.exe'])
-    return reports,dirty,tuple((str(p),signature(p)) for p in paths)+(('zhCN',locale_cn.configured()),)
+    return reports,dirty,tuple((str(p),signature(p)) for p in paths)
 
 def version_rows(games):
     """版本管理还需列出当前目录没有录像的已登记版本，以便卸载、清理和注销。"""
@@ -165,7 +165,6 @@ def inventory(games,current=None,marks=None,*,parallel=False):
     index=native_state()
     try:shared_size=native_size(index)
     except (OSError,ValueError,IndexError):shared_size=0
-    chinese=locale_cn.configured()
 
     def native_report(g):
         b=str(g['build'])
@@ -181,7 +180,7 @@ def inventory(games,current=None,marks=None,*,parallel=False):
             exe=CLIENT/f'Versions/Base{b}/HeroesOfTheStorm_x64.exe'
             if file_hash(exe,signature(exe),'md5')!=spec['engine']:
                 raise ValueError('引擎摘要异常')
-            tagged=locale_cn.chinese_tags(info)
+            tagged=locale_cn.tag_locale(info)
             instance=client_instance(b,root)
         except (OSError,ValueError,IndexError,KeyError,TypeError):
             pass
@@ -190,8 +189,8 @@ def inventory(games,current=None,marks=None,*,parallel=False):
         return dict(build=b,version=g['version'],ready=ready,instance=instance,
             installed=installed,canLaunch=installed,managed=False,native=True,
             state=('可播放' if ready else '待播放验证') if installed else '异常',
-            locale=('待核对' if not installed else '中文标签异常' if not tagged else
-                    '文本及语音设为简中' if chinese else '播放时配置中文'),
+            locale=('待核对' if not installed else '游戏语言标签异常' if not tagged else
+                    '播放时设置为 %1'),
             disk=f'{shared_size/2**30:.2f} GiB',shared='100.00%' if installed else '异常',
             integrity='归档基准及索引通过' if installed else '检查失败',
             engine='引擎哈希通过' if installed else '客户端检查失败')
@@ -211,7 +210,7 @@ def inventory(games,current=None,marks=None,*,parallel=False):
             result[b]=dict(build=b,version=g['version'],count=count,state='未登记',ready=False,
                 canReactivate=bool(shared_size and (ROOT/'library/objects.sqlite').is_file()),
                 canLaunch=False,installed=False,native=False,managed=False,instance='',
-                shared='未登记',integrity='未登记',engine='未登记',locale='组装时配置中文',disk='未组装')
+                shared='未登记',integrity='未登记',engine='未登记',locale='播放时设置为 %1',disk='未组装')
             continue
         if b in index.get('versions',[]):
             result[b]=dict(count=count)
@@ -248,7 +247,7 @@ def inventory(games,current=None,marks=None,*,parallel=False):
             canUnregister=bool(eligible and bit not in candidates and record.get('missing')
                 and not record.get('pending') and not record.get('corrupt')
                 and cleaned.get(bit)==record['missing']),
-            locale='组装时配置中文',disk='未组装',
+            locale='播放时设置为 %1',disk='未组装',
             integrity=integrity,shared=shared,engine=engineText)
     # 每个版本仅排队一次。限制并发，避免大量引擎文件同时争用磁盘。
     if parallel and len(native)>1:

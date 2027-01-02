@@ -77,8 +77,6 @@ def play(build,path,job):
     native.validate(native.state())
     if hashlib.sha256(path.read_bytes()).digest()!=original:
         raise ValueError('组装期间录像已发生变化，请重新选择')
-    from zplayer.locale_cn import apply_cn
-    apply_cn()
     job.update('启动原版离线观战',99)
     native_replay.replay(path,True,job)
 

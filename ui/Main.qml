@@ -179,7 +179,7 @@ ApplicationWindow {
                 ActionBox {
                     objectName:"languageToggle"
                     text:backend.language==="zh" ? "English" : "简体中文"
-                    onClicked:backend.switchLanguage()
+                    onClicked:languagePrompt.open()
                 }
                 ActionBox {text:qsTranslate("ZPlayer","选择目录");picture:art+"storm_ui_glues_replaypanel_icon_folder.png";onClicked:folderChooser.open()}
                 ActionBox {text:qsTranslate("ZPlayer","重新扫描");onClicked:backend.scan(true)}
@@ -410,13 +410,20 @@ ApplicationWindow {
             Text {text:popup.title;textFormat:Text.PlainText;font.pixelSize:22;font.bold:true;color:"white"}
             TextEdit {text:popup.details;readOnly:true;selectByMouse:true;textFormat:TextEdit.PlainText;Layout.fillWidth:true;wrapMode:TextEdit.Wrap;color:"#c0d8ff";font.pixelSize:15}
             RowLayout {Item{Layout.fillWidth:true}
-                ActionBox {text:popup.accept?qsTranslate("ZPlayer","取消"):qsTranslate("ZPlayer","关闭");onClicked:popup.close()}
-                ActionBox {objectName:popup.accept?'confirmOperation':'';visible:!!popup.accept;text:popup.accept;accent:true;onClicked:{popup.close();popup.agreed()}}}
+                ActionBox {objectName:popup===languagePrompt?"cancelLanguage":"";text:popup.accept?qsTranslate("ZPlayer","取消"):qsTranslate("ZPlayer","关闭");onClicked:popup.close()}
+                ActionBox {objectName:popup===languagePrompt?'confirmLanguage':popup.accept?'confirmOperation':'';visible:!!popup.accept;text:popup.accept;accent:true;onClicked:{popup.close();popup.agreed()}}}
         }
     }
     Panel {id:stats;objectName:"playerDetails";title:win.heroName(win.player)+"    "+(win.player.name||"")
         details:"BattleTag    "+(win.player.tag||qsTranslate("ZPlayer","无法确认"))+qsTranslate("ZPlayer","\n账号标识    ")+(win.player.account||qsTranslate("ZPlayer","未知"))+(win.player.accountLevel?"\n"+qsTranslate("ZPlayer","账号等级")+"    Lv."+win.player.accountLevel:"")+qsTranslate("ZPlayer","\n\n天赋选择（无法匹配名称时显示原始标识）\n")+(((win.english?win.player.skillsEn:win.player.skills)||[]).join("\n")||qsTranslate("ZPlayer","未记录"))}
     Panel {id:info;title:qsTranslate("ZPlayer","录像信息");details:[current.path,"",qsTranslate("ZPlayer","游戏版本    ")+current.version,qsTranslate("ZPlayer","基础版本    ")+current.base+qsTranslate("ZPlayer","    数据版本    ")+current.data,"Root    "+current.root,qsTranslate("ZPlayer","地图依赖    ")+(current.handles||[]).length,(current.warnings||[]).map(w=>win.label(w)).join("\n")].join("\n")}
+    Panel {
+        id:languagePrompt;objectName:"languagePrompt"
+        title:qsTranslate("ZPlayer","切换语言")
+        details:qsTranslate("ZPlayer","切换语言将同时更改 ZPlayer 界面、游戏文本和游戏语音。是否继续？")
+        accept:qsTranslate("ZPlayer","确认继续")
+        onAgreed:backend.switchLanguage()
+    }
     Panel {id:prompt;details:win.label(win.body);accept:win.op?qsTranslate("ZPlayer","确认继续"):"";onAgreed:backend.restore(win.token,win.op)}
 }
 
