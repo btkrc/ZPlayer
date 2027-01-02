@@ -13,7 +13,8 @@ sys.path[:0]=[str(ROOT/'src'),str(ROOT/'tests')]
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickItem
-from PySide6.QtCore import QUrl
+from PySide6.QtCore import QObject,QUrl,Qt,QPointF
+from PySide6.QtTest import QTest
 from qt_fixtures import artwork
 from zplayer import assets,casc,database as db
 from zplayer.controller import Manager
@@ -128,6 +129,38 @@ class Lobby(unittest.TestCase):
         check_rows()
         row=listing.property('currentItem').property('modelData')
         self.assertTrue((row.toVariant() if hasattr(row,'toVariant') else row)['ready'])
+
+        # 清空搜索应保留收藏夹、可播放筛选和排序，并能直接继续输入。
+        clear=window.findChild(QQuickItem,'clearSearch')
+        field=clear.parentItem()
+        window.resize(1480,910)
+        app.processEvents()
+        self.assertFalse(clear.isVisible())
+        size=field.size()
+        backend.loaded.emit([dict(g,ready=i!=1) for i,g in enumerate(games)],[],str(root))
+        backend.collectionsChanged.emit([dict(id=1,name='复盘')],{g['path']:[1] for g in games[:3]})
+        search('__no_results__'*10)
+        window.setProperty('onlyReady',True)
+        sort.setProperty('currentIndex',1)
+        window.findChild(QObject,'favoriteMenu').selectFolder(1)
+        app.processEvents()
+        self.assertTrue(clear.isVisible())
+        self.assertEqual(listing.property('count'),0)
+        self.assertEqual(field.size(),size)
+        self.assertGreaterEqual(field.property('rightPadding'),field.width()-clear.x())
+        center=clear.mapToScene(QPointF(clear.width()/2,clear.height()/2)).toPoint()
+        QTest.mouseClick(window,Qt.LeftButton,Qt.NoModifier,center)
+        check_rows()
+        self.assertFalse(clear.isVisible())
+        self.assertEqual(field.property('text'),'')
+        self.assertEqual(field.size(),size)
+        self.assertTrue(field.hasActiveFocus())
+        rows=window.property('filtered')
+        if hasattr(rows,'toVariant'):rows=rows.toVariant()
+        self.assertEqual([g['path'] for g in rows],[games[0]['path'],games[2]['path']])
+        QTest.keyClick(window,Qt.Key_6)
+        self.assertEqual(field.property('text'),'6')
+        self.assertTrue(clear.isVisible())
         window.close()
         backend.pool.shutdown()
         backend.jobs.shutdown()

@@ -1,3 +1,9 @@
+## [Unreleased]
+
+### Added
+
+- Use the × button in the replay search box to clear the search without changing other filters or the sort order. The search box stays focused so you can type again immediately.
+
 ## [v1.3.0]
 
 ### Changed

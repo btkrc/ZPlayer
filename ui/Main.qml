@@ -243,9 +243,26 @@ ApplicationWindow {
                 }
                 TextField {
                     id: search; Layout.fillWidth:true;Layout.preferredHeight:39;color:"white";leftPadding:14
+                    rightPadding:clearSearch.visible?clearSearch.width+10:padding
                     placeholderText:qsTranslate("ZPlayer","搜索地图、英雄、玩家、账号或版本");placeholderTextColor:"#879cc6";selectByMouse:true
                     background: Rectangle {color:"#a2030b24";border.color:search.activeFocus?"#69dfff":"#4c5d96";radius:3}
                     onTextEdited:win.refilter()
+                    ToolButton {
+                        id:clearSearch;objectName:"clearSearch"
+                        anchors.right:parent.right;anchors.rightMargin:5;anchors.verticalCenter:parent.verticalCenter
+                        width:29;height:29;padding:0;visible:search.text.length>0
+                        focusPolicy:Qt.NoFocus;hoverEnabled:true;text:"×"
+                        background:Rectangle {radius:3;color:clearSearch.down?"#162457":clearSearch.hovered?"#314785":"transparent"}
+                        contentItem:Text {
+                            text:clearSearch.text;font.pixelSize:21;color:clearSearch.hovered?"#affaff":"#9aadd4"
+                            horizontalAlignment:Text.AlignHCenter;verticalAlignment:Text.AlignVCenter
+                        }
+                        onClicked:{
+                            search.text=""
+                            win.refilter()
+                            search.forceActiveFocus()
+                        }
+                    }
                 }
                 RowLayout {
                     Layout.fillWidth:true
